@@ -3,7 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const { query } = require('./db');
+const { transaction } = require('./db');
 const { requireAuth } = require('./auth');
+const { afterProfileChange } = require('./chat-service');
 
 const FILES = ['roadmap-data.json', 'roadmap-social.json'];
 const STREAMS = ['natural', 'social', 'both'];
@@ -98,7 +100,8 @@ const publicUser = (u) =>
     role: u.role,
     premium: true,
     progress: u.user_progress || {},
-    profile: { name: u.name, grade: u.grade, school: u.school, stream: u.stream },
+    username: u.username,
+    profile: { name: u.name, grade: u.grade, school: u.school, schoolId: u.school_id, stream: u.stream },
     profileComplete: !!(u.name && u.grade && u.school && u.stream),
   };
 
@@ -117,21 +120,53 @@ router.get('/roadmap', requireAuth, (req, res) => {
 
 router.put('/profile', requireAuth, async (req, res, next) => {
   try {
-    const { name, grade, school, stream } = req.body || {};
+    const { name, grade, schoolId, schoolName, school, stream } = req.body || {};
     const n = typeof name === 'string' ? name.trim() : '';
     const g = grade === null || grade === '' ? null : Number(grade);
-    const s = typeof school === 'string' ? school.trim() : '';
+    const typedSchool = typeof schoolName === 'string' ? schoolName.trim().replace(/\s+/g, ' ')
+      : typeof school === 'string' ? school.trim().replace(/\s+/g, ' ') : '';
     if (n.length < 1 || n.length > 80) return res.status(400).json({ error: 'bad_request' });
     if (g !== null && !(Number.isInteger(g) && g >= 9 && g <= 12)) return res.status(400).json({ error: 'bad_request' });
-    if (s.length > 120) return res.status(400).json({ error: 'bad_request' });
+    if (typedSchool.length > 120) return res.status(400).json({ error: 'bad_request' });
     if (stream !== null && stream !== undefined && !['natural', 'social'].includes(stream)) return res.status(400).json({ error: 'bad_request' });
-    const { rows } = await query(
-      `UPDATE users SET name=$2, grade=$3, school=$4, stream=$5, updated_at=now()
-       WHERE user_id=$1 RETURNING name, grade, school, stream`,
-      [req.user.user_id, n, g, s || null, stream || null]
-    );
-    if (!rows[0]) return res.status(401).json({ error: 'auth_required' });
-    res.json({ ok: true, profile: rows[0] });
+    if (schoolId !== undefined && schoolId !== null && schoolId !== '' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(schoolId)) {
+      return res.status(400).json({ error: 'bad_request' });
+    }
+    if ((schoolId === undefined || schoolId === null || schoolId === '') && typedSchool.length > 120) return res.status(400).json({ error: 'bad_request' });
+    const { rows } = await transaction(async (client) => {
+      let school = null;
+      if (schoolId) {
+        const found = await client.query('SELECT school_id,name FROM schools WHERE school_id=$1 AND active', [schoolId]);
+        if (!found.rows[0]) throw Object.assign(new Error('school_not_found'), { code: 'school_not_found', status: 400 });
+        school = found.rows[0];
+      } else if (typedSchool) {
+        const found = await client.query(
+          `SELECT school_id,name FROM schools
+            WHERE active AND name_key=regexp_replace(lower(btrim($1)), '[[:space:]]+', ' ', 'g')`,
+          [typedSchool]
+        );
+        if (found.rows[0]) school = found.rows[0];
+        else {
+          await client.query(
+            `INSERT INTO school_requests(user_id,school_name,name_key)
+             VALUES($1,$2,regexp_replace(lower(btrim($2)), '[[:space:]]+', ' ', 'g'))
+             ON CONFLICT(user_id) WHERE status='open'
+             DO UPDATE SET school_name=EXCLUDED.school_name,name_key=EXCLUDED.name_key,created_at=now()`,
+            [req.user.user_id, typedSchool]
+          );
+        }
+      }
+      const schoolNameValue = school ? school.name : (typedSchool || null);
+      const updated = await client.query(
+        `UPDATE users SET name=$2, grade=$3, school=$4, school_id=$5, stream=$6, updated_at=now()
+          WHERE user_id=$1 RETURNING name,grade,school,school_id,stream`,
+        [req.user.user_id, n, g, schoolNameValue, school && school.school_id, stream || null]
+      );
+      if (!updated.rows[0]) throw Object.assign(new Error('auth_required'), { code: 'auth_required', status: 401 });
+      await afterProfileChange(client, req.user.user_id, school && school.school_id, g);
+      return updated.rows;
+    });
+    res.json({ ok: true, profile: { ...rows[0], schoolId: rows[0].school_id } });
   } catch (err) { next(err); }
 });
 

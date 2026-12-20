@@ -3,6 +3,7 @@ const express = require('express');
 const { query } = require('./db');
 const { requireAdmin } = require('./auth');
 const { INDEX, GROUPS, TOTAL_NODES } = require('./roadmap');
+const hub = require('./hub');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const router = express.Router();
@@ -78,6 +79,7 @@ router.post('/users/:id/ban', async (req, res, next) => {
       [id, banned ? 'banned' : 'active', banned ? String(reason || '').slice(0, 200) || null : null]);
     if (!rows[0]) return res.status(404).json({ error: 'not_found_or_protected' });
     await audit(req.user.user_id, id, banned ? 'ban' : 'unban', reason);
+    if (banned) hub.kick(id);
     res.json(rows[0]);
   } catch (err) { next(err); }
 });
@@ -89,6 +91,7 @@ router.post('/users/:id/reset-tokens', async (req, res, next) => {
     const { rows } = await query('UPDATE users SET token_version = token_version + 1, updated_at = now() WHERE user_id = $1 RETURNING user_id', [req.params.id]);
     if (!rows[0]) return res.status(404).json({ error: 'not_found' });
     await audit(req.user.user_id, req.params.id, 'reset_tokens');
+    hub.kick(req.params.id);
     res.json({ ok: true });
   } catch (err) { next(err); }
 });

@@ -66,7 +66,8 @@
         </div>
         <div>
           <label for="pSchool" class="text-xs font-bold uppercase tracking-widest text-muted">School</label>
-          <input id="pSchool" type="text" maxlength="120" class="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-3 text-base text-ink" placeholder="School name">
+          <select id="pSchool" class="mt-1 w-full rounded-xl border border-line bg-bg px-3 py-3 text-base text-ink"><option value="">Loading schools…</option></select>
+          <input id="pSchoolName" type="text" maxlength="120" class="mt-2 hidden w-full rounded-xl border border-line bg-bg px-3 py-3 text-base text-ink" placeholder="Enter your school name" aria-label="School name not listed">
           <p id="errSchool" class="mt-1 min-h-[1.2rem] text-sm text-magenta"></p>
         </div>
         <fieldset>

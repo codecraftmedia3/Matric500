@@ -44,9 +44,44 @@
         <div id="newsImagePreview" class="mt-3 hidden items-start gap-3"><img id="newsImagePreviewImg" alt="Image preview" class="max-h-48 max-w-full rounded-xl object-contain"><button id="newsImageRemove" type="button" class="min-h-[44px] rounded-full border border-line px-4 text-sm font-bold">Remove</button></div>
       </div>
       <label class="flex min-h-[44px] items-center gap-3 text-sm font-semibold"><input id="newsPublished" type="checkbox" checked class="h-5 w-5 accent-cyan">Publish immediately</label>
+      <div class="flex flex-wrap gap-5">
+        <label class="flex min-h-[38px] items-center gap-2 text-sm font-semibold"><input id="newsPinned" type="checkbox" class="h-5 w-5 accent-cyan">Pin post</label>
+        <label class="flex min-h-[38px] items-center gap-2 text-sm font-semibold"><input id="newsAnnouncement" type="checkbox" class="h-5 w-5 accent-cyan">Announcement</label>
+      </div>
       <div class="flex flex-wrap items-center gap-3"><button id="newsPublish" type="submit" class="min-h-[44px] rounded-full bg-ink px-6 font-bold text-white hover:bg-cyan disabled:opacity-50">Publish</button><p id="newsStatus" role="status" class="text-sm text-muted"></p></div>
     </form>
     <div class="mt-8 border-t border-line pt-5"><h3 class="font-display text-xl font-extrabold">Existing posts</h3><div id="newsPosts" class="mt-4 space-y-3"><p class="text-sm text-muted">Loading posts…</p></div></div>
+  </section>
+
+  <section class="rounded-[28px] border border-line bg-surface p-5 sm:p-6">
+    <div class="mb-5"><p class="font-mono text-[11px] uppercase tracking-widest text-muted">Community safety</p><h2 class="font-display text-2xl font-extrabold">Socials management</h2><p id="socialAdminStatus" role="status" class="mt-1 text-sm text-muted"></p></div>
+    <div class="grid gap-5 lg:grid-cols-2">
+      <section class="rounded-xl border border-line p-4" aria-labelledby="schoolsHeading">
+        <h3 id="schoolsHeading" class="font-display text-lg font-bold">Schools</h3>
+        <form id="schoolForm" class="mt-3 grid gap-2">
+          <label class="text-sm font-bold">Add one or paste a list <textarea id="schoolNames" rows="3" maxlength="24000" placeholder="One school per line" class="mt-1 w-full rounded-lg border border-line bg-bg p-3 text-sm font-normal"></textarea></label>
+          <button class="min-h-[40px] justify-self-start rounded-full bg-ink px-5 text-sm font-bold text-white">Add schools</button>
+        </form>
+        <div id="schoolList" class="mt-4 space-y-2"><p class="text-sm text-muted">Loading schools…</p></div>
+      </section>
+      <section class="rounded-xl border border-line p-4" aria-labelledby="requestsHeading">
+        <h3 id="requestsHeading" class="font-display text-lg font-bold">School requests</h3>
+        <div id="schoolRequests" class="mt-3 space-y-2"><p class="text-sm text-muted">Loading requests…</p></div>
+      </section>
+      <section class="rounded-xl border border-line p-4 lg:col-span-2" aria-labelledby="reportsHeading">
+        <h3 id="reportsHeading" class="font-display text-lg font-bold">Chat reports</h3>
+        <div id="chatReports" class="mt-3 space-y-2"><p class="text-sm text-muted">Loading reports…</p></div>
+      </section>
+      <section class="rounded-xl border border-line p-4" aria-labelledby="wordsHeading">
+        <h3 id="wordsHeading" class="font-display text-lg font-bold">Banned words</h3>
+        <form id="bannedWordForm" class="mt-3 flex gap-2"><label class="sr-only" for="bannedWord">Word or phrase</label><input id="bannedWord" maxlength="80" required placeholder="Add word or phrase" class="min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 py-2 text-sm"><button class="rounded-full bg-ink px-4 text-sm font-bold text-white">Add</button></form>
+        <div id="bannedWords" class="mt-3 flex flex-wrap gap-2"></div>
+      </section>
+      <section class="rounded-xl border border-line p-4" aria-labelledby="groupsHeading">
+        <h3 id="groupsHeading" class="font-display text-lg font-bold">Groups</h3>
+        <div id="socialGroups" class="mt-3 space-y-2"><p class="text-sm text-muted">Loading groups…</p></div>
+      </section>
+    </div>
   </section>
 
   <section class="rounded-xl border border-line bg-surface p-4">
@@ -170,10 +205,12 @@ async function loadNewsAdmin() {
       <article class="rounded-2xl border border-line bg-bg p-4" data-news-id="${esc(post.id)}">
         <div class="flex flex-wrap items-start gap-4">
           ${post.hasImage ? `<img src="/api/news/${encodeURIComponent(post.id)}/image" alt="" loading="lazy" class="h-20 w-28 rounded-xl object-cover">` : ''}
-          <div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><h4 class="font-display text-lg font-bold">${esc(post.title)}</h4><span class="rounded-full px-3 py-1 text-xs font-bold ${post.published ? 'bg-volt text-ink' : 'bg-line text-muted'}">${post.published ? 'Published' : 'Hidden'}</span></div>
+          <div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><h4 class="font-display text-lg font-bold">${esc(post.title)}</h4><span class="rounded-full px-3 py-1 text-xs font-bold ${post.published ? 'bg-volt text-ink' : 'bg-line text-muted'}">${post.published ? 'Published' : 'Hidden'}</span>${post.pinned ? '<span class="rounded-full bg-surface2 px-3 py-1 text-xs font-bold">Pinned</span>' : ''}${post.announcement ? '<span class="rounded-full bg-coral px-3 py-1 text-xs font-bold">Announcement</span>' : ''}</div>
             <p class="mt-1 text-xs text-muted">${esc(new Intl.DateTimeFormat(undefined, { dateStyle:'medium' }).format(new Date(post.createdAt)))}</p><p class="mt-2 line-clamp-2 whitespace-pre-line text-sm text-muted">${esc(post.body)}</p></div>
           <div class="flex flex-wrap gap-2">
             <button type="button" data-news-action="toggle" data-id="${esc(post.id)}" class="min-h-[40px] rounded-full border border-line px-3 text-xs font-bold">${post.published ? 'Hide' : 'Show'}</button>
+            <button type="button" data-news-action="pin" data-id="${esc(post.id)}" class="min-h-[40px] rounded-full border border-line px-3 text-xs font-bold">${post.pinned ? 'Unpin' : 'Pin'}</button>
+            <button type="button" data-news-action="announcement" data-id="${esc(post.id)}" class="min-h-[40px] rounded-full border border-line px-3 text-xs font-bold">${post.announcement ? 'Remove announcement' : 'Announcement'}</button>
             <button type="button" data-news-action="edit" data-id="${esc(post.id)}" class="min-h-[40px] rounded-full border border-line px-3 text-xs font-bold">Edit</button>
             <button type="button" data-news-action="delete" data-id="${esc(post.id)}" class="min-h-[40px] rounded-full border border-magenta px-3 text-xs font-bold text-magenta">Delete</button>
           </div>
@@ -181,12 +218,59 @@ async function loadNewsAdmin() {
         <div id="newsEdit-${esc(post.id)}" class="news-edit hidden mt-4 grid gap-3 border-t border-line pt-4">
           <label class="text-xs font-bold">Title<input data-edit-title="${esc(post.id)}" maxlength="120" value="${esc(post.title)}" class="mt-1 min-h-[44px] w-full rounded-xl border border-line bg-surface px-3 text-sm font-normal"></label>
           <label class="text-xs font-bold">Message<textarea data-edit-body="${esc(post.id)}" maxlength="4000" rows="4" class="mt-1 w-full rounded-xl border border-line bg-surface p-3 text-sm font-normal">${esc(post.body)}</textarea></label>
+          <div class="flex flex-wrap gap-4"><label class="flex items-center gap-2 text-xs font-bold"><input data-edit-pinned="${esc(post.id)}" type="checkbox" ${post.pinned ? 'checked' : ''}>Pinned</label><label class="flex items-center gap-2 text-xs font-bold"><input data-edit-announcement="${esc(post.id)}" type="checkbox" ${post.announcement ? 'checked' : ''}>Announcement</label></div>
           <div class="flex gap-2"><button type="button" data-news-action="save" data-id="${esc(post.id)}" class="min-h-[44px] rounded-full bg-ink px-5 text-sm font-bold text-white">Save changes</button><button type="button" data-news-action="cancel" data-id="${esc(post.id)}" class="min-h-[44px] rounded-full border border-line px-5 text-sm font-bold">Cancel</button></div>
         </div>
       </article>`).join('') : '<p class="rounded-xl bg-bg p-4 text-sm text-muted">No posts yet. Publish an update to show it on the homepage.</p>';
   } catch (error) {
     $('newsPosts').innerHTML = '<p class="rounded-xl bg-bg p-4 text-sm text-magenta">Could not load existing posts. Please retry.</p>';
     newsMessage(error.message || 'Could not load posts.', true);
+  }
+}
+
+async function loadSchoolsAdmin() {
+  const data = await api('/schools');
+  $('schoolList').innerHTML = data.schools.length ? data.schools.map((school) => `
+    <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3" data-school-row="${esc(school.id)}">
+      <span class="min-w-0 flex-1"><strong>${esc(school.name)}</strong><small class="ml-2 text-muted">${school.students} students · ${school.active ? 'Active' : 'Inactive'}</small></span>
+      <button type="button" class="rounded border border-line px-3 py-1.5 text-xs font-bold" data-school-rename="${esc(school.id)}">Rename</button>
+      <button type="button" class="rounded border border-line px-3 py-1.5 text-xs font-bold" data-school-active="${esc(school.id)}" data-active="${school.active}">${school.active ? 'Deactivate' : 'Activate'}</button>
+    </div>`).join('') : '<p class="text-sm text-muted">No schools have been added.</p>';
+}
+async function loadSchoolRequestsAdmin() {
+  const [data, schoolData] = await Promise.all([api('/school-requests'), api('/schools')]);
+  $('schoolRequests').innerHTML = data.requests.length ? data.requests.map((request) => `
+    <div class="rounded-lg border border-line p-3" data-request-row="${request.id}">
+      <div class="font-bold">${esc(request.name)}</div><p class="mt-1 text-xs text-muted">Reported by ${esc(request.student_name)} (@${esc(request.username)})</p>
+      <div class="mt-2 flex flex-wrap gap-2"><button type="button" class="rounded bg-ink px-3 py-1.5 text-xs font-bold text-white" data-request-action="add" data-id="${request.id}">Add school</button>
+      <select data-request-school="${request.id}" aria-label="Map ${esc(request.name)} to school" class="min-w-0 rounded border border-line bg-bg px-2 py-1.5 text-xs"><option value="">Map to existing…</option>${schoolData.schools.filter((school) => school.active).map((school) => `<option value="${esc(school.id)}">${esc(school.name)}</option>`).join('')}</select>
+      <button type="button" class="rounded border border-line px-3 py-1.5 text-xs font-bold" data-request-action="map" data-id="${request.id}">Map</button>
+      <button type="button" class="rounded border border-magenta px-3 py-1.5 text-xs font-bold text-magenta" data-request-action="dismiss" data-id="${request.id}">Dismiss</button></div>
+    </div>`).join('') : '<p class="text-sm text-muted">No open school requests.</p>';
+}
+async function loadChatReportsAdmin() {
+  const data = await api('/chat/reports');
+  $('chatReports').innerHTML = data.reports.length ? data.reports.map((report) => `
+    <article class="rounded-lg border border-line p-3">
+      <div class="flex flex-wrap items-center justify-between gap-2"><strong>${esc(report.targetType)} · ${esc(report.targetId)}</strong><span class="text-xs text-muted">${esc(report.reporterName)} (@${esc(report.reporterUsername)}) · ${new Date(report.createdAt).toLocaleString()}</span></div>
+      <p class="mt-2 text-sm"><b>Reason:</b> ${esc(report.reason)}</p><pre class="mt-2 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-bg p-2 text-xs">${esc(report.bodySnapshot || '(no snapshot)')}</pre>
+      <div class="mt-2 flex flex-wrap gap-2"><button type="button" class="rounded bg-ink px-3 py-1.5 text-xs font-bold text-white" data-report-action="resolve" data-id="${report.id}">Resolve</button><button type="button" class="rounded border border-line px-3 py-1.5 text-xs font-bold" data-report-action="dismiss" data-id="${report.id}">Dismiss</button>${['message','user'].includes(report.targetType) ? `<button type="button" class="rounded border border-magenta px-3 py-1.5 text-xs font-bold text-magenta" data-report-action="mute" data-id="${report.id}">Mute reported account</button>` : ''}${report.targetType === 'message' ? `<button type="button" class="rounded border border-magenta px-3 py-1.5 text-xs font-bold text-magenta" data-delete-reported-message="${esc(report.targetId)}">Delete message</button>` : ''}</div>
+    </article>`).join('') : '<p class="text-sm text-muted">No open chat reports.</p>';
+}
+async function loadBannedWordsAdmin() {
+  const data = await api('/chat/banned-words');
+  $('bannedWords').innerHTML = data.words.length ? data.words.map((word) => `<span class="inline-flex items-center gap-2 rounded-full bg-bg px-3 py-1.5 text-xs font-bold">${esc(word.word)}<button type="button" aria-label="Remove ${esc(word.word)}" data-delete-word="${word.id}" class="text-magenta">×</button></span>`).join('') : '<span class="text-sm text-muted">No filter terms added.</span>';
+}
+async function loadSocialGroupsAdmin() {
+  const data = await api('/chat/groups');
+  $('socialGroups').innerHTML = data.groups.length ? data.groups.map((group) => `<div class="flex items-center justify-between gap-3 border-t border-line py-2"><span class="min-w-0"><strong>${esc(group.name)}</strong><small class="block text-xs text-muted">${esc(group.visibility)} · ${group.members} members · owner ${esc(group.ownerName || 'unknown')}</small></span><button type="button" data-delete-group="${esc(group.id)}" class="rounded border border-magenta px-3 py-1.5 text-xs font-bold text-magenta">Delete</button></div>`).join('') : '<p class="text-sm text-muted">No study groups.</p>';
+}
+async function loadSocialAdmin() {
+  try {
+    await Promise.all([loadSchoolsAdmin(), loadSchoolRequestsAdmin(), loadChatReportsAdmin(), loadBannedWordsAdmin(), loadSocialGroupsAdmin()]);
+    $('socialAdminStatus').textContent = 'Socials moderation data loaded.';
+  } catch (error) {
+    $('socialAdminStatus').textContent = error.message || 'Could not load Socials management data.';
   }
 }
 
@@ -229,6 +313,8 @@ $('newsForm').addEventListener('submit', async (event) => {
       published: $('newsPublished').checked,
     };
     if (selectedNewsImage) payload.image = selectedNewsImage;
+    payload.pinned = $('newsPinned').checked;
+    payload.announcement = $('newsAnnouncement').checked;
     await api('/news', { method:'POST', body:JSON.stringify(payload) });
     $('newsForm').reset();
     $('newsTitleCount').textContent = '0';
@@ -238,12 +324,91 @@ $('newsForm').addEventListener('submit', async (event) => {
     $('newsImagePreview').classList.add('hidden');
     $('newsImagePreview').classList.remove('flex');
     $('newsPublished').checked = true;
+    $('newsPinned').checked = false;
+    $('newsAnnouncement').checked = false;
     newsMessage('Post saved successfully.');
     await loadNewsAdmin();
     window.dispatchEvent(new Event('M500:news-refresh'));
   } catch (error) {
     newsMessage(error.message === 'bad_image' ? 'Image is invalid or too large.' : error.message || 'Could not publish this post.', true);
   } finally { button.disabled = false; }
+});
+$('schoolForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const names = $('schoolNames').value.split(/[\r\n,]+/).map((name) => name.trim()).filter(Boolean);
+  try {
+    if (!names.length) throw new Error('Enter at least one school name.');
+    await api('/schools', { method:'POST', body:JSON.stringify({ names }) });
+    $('schoolForm').reset();
+    $('socialAdminStatus').textContent = `Added ${names.length} school name(s).`;
+    await loadSocialAdmin();
+  } catch (error) { $('socialAdminStatus').textContent = error.message || 'Could not add schools.'; }
+});
+$('bannedWordForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  try {
+    await api('/chat/banned-words', { method:'POST', body:JSON.stringify({ word:$('bannedWord').value }) });
+    $('bannedWordForm').reset();
+    await loadBannedWordsAdmin();
+  } catch (error) { $('socialAdminStatus').textContent = error.message || 'Could not add filter word.'; }
+});
+$('schoolList').addEventListener('click', async (event) => {
+  const toggle = event.target.closest('[data-school-active]');
+  const rename = event.target.closest('[data-school-rename]');
+  try {
+    if (rename) {
+      const current = rename.closest('[data-school-row]').querySelector('strong').textContent;
+      const name = prompt('Rename school', current);
+      if (!name || !name.trim()) return;
+      await api(`/schools/${encodeURIComponent(rename.dataset.schoolRename)}`, { method:'PATCH', body:JSON.stringify({ name:name.trim() }) });
+    } else if (toggle) {
+      await api(`/schools/${encodeURIComponent(toggle.dataset.schoolActive)}`, { method:'PATCH', body:JSON.stringify({ active:toggle.dataset.active !== 'true' }) });
+    } else return;
+    await loadSocialAdmin();
+  } catch (error) { $('socialAdminStatus').textContent = error.message || 'Could not update school.'; }
+});
+$('schoolRequests').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-request-action]');
+  if (!button) return;
+  const action = button.dataset.requestAction;
+  const body = { action };
+  if (action === 'map') {
+    body.schoolId = $(`[data-request-school="${button.dataset.id}"]`).value;
+    if (!body.schoolId) { $('socialAdminStatus').textContent = 'Choose a school to map this request.'; return; }
+  }
+  try {
+    await api(`/school-requests/${encodeURIComponent(button.dataset.id)}/resolve`, { method:'POST', body:JSON.stringify(body) });
+    await loadSocialAdmin();
+  } catch (error) { $('socialAdminStatus').textContent = error.message || 'Could not resolve school request.'; }
+});
+$('chatReports').addEventListener('click', async (event) => {
+  const deleteMessage = event.target.closest('[data-delete-reported-message]');
+  if (deleteMessage) {
+    try {
+      await api(`/chat/messages/${encodeURIComponent(deleteMessage.dataset.deleteReportedMessage)}`, { method:'DELETE' });
+      $('socialAdminStatus').textContent = 'Reported message deleted.';
+      await loadChatReportsAdmin();
+    } catch (error) { $('socialAdminStatus').textContent = error.message || 'Could not delete message.'; }
+    return;
+  }
+  const button = event.target.closest('[data-report-action]');
+  if (!button) return;
+  try {
+    await api(`/chat/reports/${encodeURIComponent(button.dataset.id)}/resolve`, { method:'POST', body:JSON.stringify({ action:button.dataset.reportAction }) });
+    await loadChatReportsAdmin();
+  } catch (error) { $('socialAdminStatus').textContent = error.message || 'Could not update report.'; }
+});
+$('bannedWords').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-delete-word]');
+  if (!button) return;
+  try { await api(`/chat/banned-words/${encodeURIComponent(button.dataset.deleteWord)}`, { method:'DELETE' }); await loadBannedWordsAdmin(); }
+  catch (error) { $('socialAdminStatus').textContent = error.message || 'Could not remove filter word.'; }
+});
+$('socialGroups').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-delete-group]');
+  if (!button || !confirm('Delete this group and all its messages?')) return;
+  try { await api(`/chat/groups/${encodeURIComponent(button.dataset.deleteGroup)}`, { method:'DELETE' }); await loadSocialGroupsAdmin(); }
+  catch (error) { $('socialAdminStatus').textContent = error.message || 'Could not delete group.'; }
 });
 $('newsPosts').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-news-action]');
@@ -257,10 +422,16 @@ $('newsPosts').addEventListener('click', async (event) => {
     if (action === 'toggle') {
       const current = button.textContent.trim() === 'Hide';
       await api(`/news/${encodeURIComponent(id)}`, { method:'PUT', body:JSON.stringify({ published:!current }) });
+    } else if (action === 'pin') {
+      await api(`/news/${encodeURIComponent(id)}`, { method:'PUT', body:JSON.stringify({ pinned:!button.textContent.trim().startsWith('Unpin') }) });
+    } else if (action === 'announcement') {
+      await api(`/news/${encodeURIComponent(id)}`, { method:'PUT', body:JSON.stringify({ announcement:!button.textContent.trim().startsWith('Remove') }) });
     } else if (action === 'save') {
       const title = post.querySelector(`[data-edit-title="${id}"]`).value;
       const body = post.querySelector(`[data-edit-body="${id}"]`).value;
-      await api(`/news/${encodeURIComponent(id)}`, { method:'PUT', body:JSON.stringify({ title, body }) });
+      const pinned = post.querySelector(`[data-edit-pinned="${id}"]`).checked;
+      const announcement = post.querySelector(`[data-edit-announcement="${id}"]`).checked;
+      await api(`/news/${encodeURIComponent(id)}`, { method:'PUT', body:JSON.stringify({ title, body, pinned, announcement }) });
     } else if (action === 'delete') {
       if (!confirm('Delete this post permanently?')) return;
       await api(`/news/${encodeURIComponent(id)}`, { method:'DELETE' });
@@ -312,7 +483,9 @@ $('prev').onclick = () => { state.page--; loadUsers(); };
 $('next').onclick = () => { state.page++; loadUsers(); };
 
 const refresh = () => Promise.all([loadStats(), loadUsers(), loadProgress()]).catch(() => {});
-refresh(); loadNewsAdmin(); setInterval(() => { if (!document.hidden) refresh(); }, 10000);
+refresh(); loadNewsAdmin(); loadSocialAdmin();
+setInterval(() => { if (!document.hidden) refresh(); }, 10000);
+setInterval(() => { if (!document.hidden) loadSocialAdmin(); }, 30000);
 </script>
 </body>
 </html>

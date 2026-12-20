@@ -38,4 +38,20 @@ async function connectDb(retries = 5, delayMs = 2000) {
 const query = (text, params) => (pool ? pool.query(text, params) : Promise.reject(Object.assign(new Error('database not connected'), { code: 'NO_DB' })));
 const close = () => pool && pool.end();
 
-module.exports = { connectDb, query, close };
+async function transaction(work) {
+  if (!pool) throw Object.assign(new Error('database not connected'), { code: 'NO_DB' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (rollbackError) {
+      console.error('[db] transaction rollback failed:', rollbackError.code || rollbackError.message);
+    }
+    throw err;
+  } finally { client.release(); }
+}
+
+module.exports = { connectDb, query, transaction, close };

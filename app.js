@@ -23,6 +23,7 @@ const store = {
 
 let progress = (ME && ME.progress) || {};
 let profile = (ME && ME.profile) ? { ...ME.profile } : {};
+let schoolOptions = [];
 let profileSaved = !!(profile.grade != null || profile.school || profile.stream);
 let editingProfile = !profileSaved;
 let toured = store.get('m500_tour_done', false);
@@ -232,12 +233,19 @@ function renderProfile() {
   const all = count(Object.keys(INDEX));
   const hard = hardIds();
   const field = 'mt-1 w-full rounded-xl border border-line bg-bg px-3 py-2.5 text-base text-ink outline-none focus:border-ink';
+  const selectedSchool = schoolOptions.find((school) => school.id === profile.schoolId) ||
+    schoolOptions.find((school) => school.name.toLowerCase() === String(profile.school || '').trim().toLowerCase());
+  const schoolChoice = selectedSchool ? selectedSchool.id : (profile.school ? '__missing__' : '');
+  const schoolOptionsHtml = `<option value="">Choose school</option>${schoolOptions.map((school) =>
+    `<option value="${esc(school.id)}" ${selectedSchool && selectedSchool.id === school.id ? 'selected' : ''}>${esc(school.name)}</option>`
+  ).join('')}<option value="__missing__" ${schoolChoice === '__missing__' ? 'selected' : ''}>My school isn't listed</option>`;
   const identity = editingProfile ? `
     <div class="mt-4 space-y-4">
       <label class="block text-sm font-bold">Name<input id="nameInput" maxlength="80" autocomplete="name" value="${esc(profile.name || (ME && ME.name) || '')}" class="${field}"></label>
       <label class="block text-sm font-bold">Grade
         <select id="gradeInput" class="${field}"><option value="">Choose…</option>${[9, 10, 11, 12].map((g) => `<option value="${g}" ${Number(profile.grade) === g ? 'selected' : ''}>Grade ${g}</option>`).join('')}</select></label>
-      <label class="block text-sm font-bold">School<input id="schoolInput" maxlength="120" value="${esc(profile.school || '')}" class="${field}"></label>
+      <label class="block text-sm font-bold">School<select id="schoolInput" class="${field}">${schoolOptionsHtml}</select>
+        <input id="schoolNameInput" maxlength="120" value="${schoolChoice === '__missing__' ? esc(profile.school || '') : ''}" placeholder="Enter your school name" class="${field} ${schoolChoice === '__missing__' ? '' : 'hidden'}" aria-label="School name not listed"></label>
       <fieldset><legend class="text-sm font-bold">Field</legend><div class="mt-1 flex flex-wrap gap-4 text-sm">
         <label class="inline-flex items-center gap-2"><input type="radio" name="streamInput" value="natural" id="streamNatural" ${profile.stream === 'natural' ? 'checked' : ''}> Natural Science</label>
         <label class="inline-flex items-center gap-2"><input type="radio" name="streamInput" value="social" id="streamSocial" ${profile.stream === 'social' ? 'checked' : ''}> Social Science</label></div></fieldset>
@@ -277,20 +285,28 @@ function renderProfile() {
 async function saveProfile() {
   const name = $('nameInput').value.trim();
   const gradeValue = $('gradeInput').value;
-  const school = $('schoolInput').value.trim();
+  const schoolChoice = $('schoolInput').value;
+  const schoolName = $('schoolNameInput').value.trim();
   const stream = document.querySelector('input[name="streamInput"]:checked')?.value || null;
   const grade = gradeValue ? Number(gradeValue) : null;
   const btn = $('profileSaveBtn');
-  if (name.length < 1 || name.length > 80 || (grade !== null && ![9, 10, 11, 12].includes(grade)) || school.length > 120) {
+  if (name.length < 1 || name.length > 80 || (grade !== null && ![9, 10, 11, 12].includes(grade)) ||
+      (schoolChoice === '__missing__' && (schoolName.length < 1 || schoolName.length > 120))) {
     $('saveNote').textContent = 'Check your name, grade, and school.';
     return;
   }
   btn.disabled = true;
   $('saveNote').textContent = '';
   try {
-    const r = await fetch('/api/profile', { method: 'PUT', credentials: 'same-origin', headers: API_HEADERS, body: JSON.stringify({ name, grade, school, stream }) });
+    const school = schoolOptions.find((item) => item.id === schoolChoice);
+    const profileData = {
+      name, grade, stream,
+      schoolId: schoolChoice === '__missing__' ? null : schoolChoice || null,
+      schoolName: schoolChoice === '__missing__' ? schoolName : '',
+    };
+    const r = await fetch('/api/profile', { method: 'PUT', credentials: 'same-origin', headers: API_HEADERS, body: JSON.stringify(profileData) });
     if (!r.ok) throw new Error('save_failed');
-    profile = { name, grade, school, stream };
+    profile = { name, grade, school: school ? school.name : schoolChoice === '__missing__' ? schoolName : '', schoolId: school ? school.id : null, stream };
     profileSaved = true; editingProfile = false;
     renderProfile();
     $('saveNote').textContent = 'Saved';
@@ -378,6 +394,13 @@ document.addEventListener('click', (e) => {
   if (q('#profileCancelBtn')) { editingProfile = false; return renderProfile(); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleModal('nodeModal', false); });
+document.addEventListener('change', (e) => {
+  if (e.target && e.target.id === 'schoolInput') {
+    const custom = $('schoolNameInput');
+    custom.classList.toggle('hidden', e.target.value !== '__missing__');
+    if (e.target.value === '__missing__') custom.focus();
+  }
+});
 document.addEventListener('contextmenu', (e) => {
   const b = e.target.closest('[data-open]'); if (!b) return;
   e.preventDefault(); const id = b.dataset.open; setStatus(id, status(id) === 'done' ? '' : 'done');
@@ -404,4 +427,11 @@ window.M500 = { context: () => ({ view: (location.hash || '#/home').slice(2), su
 if (IS_ADMIN) { $('adminLink').classList.remove('hidden'); $('adminLink').classList.add('inline-flex'); }
 route();
 syncToTop();
+fetch('/api/schools', { credentials: 'same-origin' }).then((response) => {
+  if (!response.ok) throw new Error('schools');
+  return response.json();
+}).then((data) => {
+  schoolOptions = Array.isArray(data.schools) ? data.schools : [];
+  if (location.hash === '#/profile') renderProfile();
+}).catch((error) => console.error('[profile] could not load schools:', error.message));
 { const ai = document.createElement('script'); ai.src = 'assistant.js'; document.body.appendChild(ai); }

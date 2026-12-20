@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const API_HEADERS = { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' };
 
 let cfg = null;
+let schools = [];
 
 const needsProfile = (u) => u && u.role !== 'admin' && !(u.profile && u.profile.name && u.profile.grade && u.profile.school && u.profile.stream);
 
@@ -67,16 +68,42 @@ function populateProfile(user) {
   const p = user && user.profile ? user.profile : {};
   $('pName').value = p.name || user?.name || '';
   $('pGrade').value = p.grade ? String(p.grade) : '';
-  $('pSchool').value = p.school || '';
+  const schoolSelect = $('pSchool');
+  const matched = schools.find((school) => school.id === p.schoolId) ||
+    schools.find((school) => school.name.toLowerCase() === String(p.school || '').trim().toLowerCase());
+  schoolSelect.value = matched ? matched.id : (p.school ? '__missing__' : '');
+  $('pSchoolName').value = schoolSelect.value === '__missing__' ? p.school : '';
+  $('pSchoolName').classList.toggle('hidden', schoolSelect.value !== '__missing__');
   const radio = document.querySelector(`input[name="stream"][value="${p.stream || ''}"]`);
   if (radio) radio.checked = true;
 }
+
+async function loadSchools() {
+  try {
+    const response = await fetch('/api/schools', { credentials: 'same-origin' });
+    if (!response.ok) throw new Error('schools');
+    const result = await response.json();
+    schools = result.schools || [];
+  } catch {
+    schools = [];
+  }
+  $('pSchool').innerHTML = '<option value="">Choose your school</option>' +
+    schools.map((school) => `<option value="${String(school.id).replace(/["&<>]/g, '')}">${String(school.name).replace(/[&<>"']/g, (char) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[char]))}</option>`).join('') +
+    '<option value="__missing__">My school isn’t listed</option>';
+}
+
+$('pSchool').addEventListener('change', () => {
+  const missing = $('pSchool').value === '__missing__';
+  $('pSchoolName').classList.toggle('hidden', !missing);
+  if (missing) $('pSchoolName').focus();
+});
 
 $('profileForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   const name = $('pName').value.trim();
   const grade = Number($('pGrade').value) || null;
-  const school = $('pSchool').value.trim();
+  const schoolChoice = $('pSchool').value;
+  const schoolName = $('pSchoolName').value.trim();
   const stream = document.querySelector('input[name=stream]:checked')?.value || null;
 
   showError('name', '');
@@ -88,7 +115,9 @@ $('profileForm').addEventListener('submit', async (event) => {
   let invalid = false;
   if (name.length < 1 || name.length > 80) { showError('name', 'Enter a valid full name (1-80 characters).'); invalid = true; }
   if (grade === null || ![9, 10, 11, 12].includes(grade)) { showError('grade', 'Choose a grade from 9 to 12.'); invalid = true; }
-  if (school.length < 1 || school.length > 120) { showError('school', 'Enter a school name (1-120 characters).'); invalid = true; }
+  if (!schoolChoice || (schoolChoice === '__missing__' && (schoolName.length < 1 || schoolName.length > 120))) {
+    showError('school', 'Choose a school or enter the name if it is not listed.'); invalid = true;
+  }
   if (!stream || !['natural', 'social'].includes(stream)) { showError('stream', 'Choose Natural Science or Social Science.'); invalid = true; }
   if (invalid) return;
 
@@ -96,7 +125,12 @@ $('profileForm').addEventListener('submit', async (event) => {
   btn.disabled = true;
   $('profileStatus').textContent = 'Saving…';
   try {
-    const r = await fetch('/api/profile', { method: 'PUT', credentials: 'same-origin', headers: API_HEADERS, body: JSON.stringify({ name, grade, school, stream }) });
+    const profileData = {
+      name, grade, stream,
+      schoolId: schoolChoice === '__missing__' ? null : schoolChoice,
+      schoolName: schoolChoice === '__missing__' ? schoolName : '',
+    };
+    const r = await fetch('/api/profile', { method: 'PUT', credentials: 'same-origin', headers: API_HEADERS, body: JSON.stringify(profileData) });
     if (!r.ok) {
       $('profileStatus').textContent = 'Could not save. Please check the fields and try again.';
       return;
@@ -138,6 +172,7 @@ $('signOutBtn').addEventListener('click', async () => {
     $('gsiMsg').textContent = 'Sign-in is not available on this site yet (the server is not connected).';
     return;
   }
+  await loadSchools();
   if (cfgData.user) {
     if (cfgData.user.role === 'admin') {
       location.replace('/admin');

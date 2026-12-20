@@ -45,6 +45,19 @@ const requireAdmin = (req, res, next) =>
 const requireFetchHeader = (req, res, next) =>
   ['GET', 'HEAD', 'OPTIONS'].includes(req.method) || req.get('X-Requested-With') === 'fetch' ? next() : res.status(403).json({ error: 'csrf' });
 
+async function userFromToken(token) {
+  if (typeof token !== 'string' || !token) return null;
+  let payload;
+  try { payload = jwt.verify(token, process.env.JWT_SECRET); }
+  catch (err) {
+    if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') return null;
+    throw err;
+  }
+  const { rows } = await query('SELECT * FROM users WHERE user_id = $1', [payload.sub]);
+  const user = rows[0];
+  return user && user.token_version === payload.tv && user.account_status !== 'banned' ? user : null;
+}
+
 const router = express.Router();
 
 router.post('/google', async (req, res, next) => {
@@ -96,4 +109,4 @@ router.post('/admin-login', async (req, res, next) => {
 
 router.post('/logout', (req, res) => res.clearCookie(COOKIE).json({ ok: true }));
 
-module.exports = { router, loadUser, requireAuth, requireAdmin, requireFetchHeader };
+module.exports = { router, loadUser, requireAuth, requireAdmin, requireFetchHeader, COOKIE, sign, userFromToken };

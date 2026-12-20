@@ -42,7 +42,8 @@ user.get('/news', requireAuth, async (req, res, next) => {
     const { rows } = await query(
       `SELECT n.id, n.title, n.body, (n.image_data IS NOT NULL) AS has_image, n.created_at, u.name AS author_name
          FROM news_posts n LEFT JOIN users u ON u.user_id = n.author_id
-        WHERE n.published AND n.id < $1::bigint ORDER BY n.id DESC LIMIT $2`,
+        WHERE n.published AND n.id < $1::bigint
+        ORDER BY n.pinned DESC,n.announcement DESC,n.id DESC LIMIT $2`,
       [before, limit + 1]
     );
     const page = rows.slice(0, limit);
@@ -83,7 +84,7 @@ admin.use(requireAdmin);
 admin.get('/news', async (req, res, next) => {
   try {
     const { rows } = await query(
-      `SELECT id, title, body, published, (image_data IS NOT NULL) AS has_image, created_at
+      `SELECT id, title, body, published, pinned, announcement, (image_data IS NOT NULL) AS has_image, created_at
          FROM news_posts ORDER BY id DESC`
     );
     res.json({ posts: rows.map((row) => ({
@@ -91,6 +92,8 @@ admin.get('/news', async (req, res, next) => {
       title: row.title,
       body: row.body,
       published: row.published,
+      pinned: row.pinned,
+      announcement: row.announcement,
       hasImage: row.has_image,
       createdAt: row.created_at,
     })) });
@@ -102,7 +105,9 @@ admin.post('/news', async (req, res, next) => {
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
     const title = text(body.title, 120);
     const message = text(body.body, 4000);
-    if (!title || !message || (body.published !== undefined && typeof body.published !== 'boolean')) {
+    if (!title || !message || (body.published !== undefined && typeof body.published !== 'boolean') ||
+        (body.pinned !== undefined && typeof body.pinned !== 'boolean') ||
+        (body.announcement !== undefined && typeof body.announcement !== 'boolean')) {
       return res.status(400).json({ error: 'bad_request' });
     }
     let image = null;
@@ -111,9 +116,9 @@ admin.post('/news', async (req, res, next) => {
       if (!image) return res.status(400).json({ error: 'bad_image' });
     }
     const { rows } = await query(
-      `INSERT INTO news_posts (title, body, image_data, image_type, published, author_id)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [title, message, image && image.buffer, image && image.type, body.published !== false, req.user.user_id]
+      `INSERT INTO news_posts (title, body, image_data, image_type, published, author_id, pinned, announcement)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [title, message, image && image.buffer, image && image.type, body.published !== false, req.user.user_id, body.pinned === true, body.announcement === true]
     );
     res.status(201).json({ ok: true, id: String(rows[0].id) });
   } catch (err) { next(err); }
@@ -143,6 +148,14 @@ admin.put('/news/:id', async (req, res, next) => {
     if (Object.hasOwn(body, 'published')) {
       if (typeof body.published !== 'boolean') return res.status(400).json({ error: 'bad_request' });
       add('published', body.published);
+    }
+    if (Object.hasOwn(body, 'pinned')) {
+      if (typeof body.pinned !== 'boolean') return res.status(400).json({ error: 'bad_request' });
+      add('pinned', body.pinned);
+    }
+    if (Object.hasOwn(body, 'announcement')) {
+      if (typeof body.announcement !== 'boolean') return res.status(400).json({ error: 'bad_request' });
+      add('announcement', body.announcement);
     }
     if (Object.hasOwn(body, 'image')) {
       if (body.image === null) {
