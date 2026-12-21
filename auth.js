@@ -41,6 +41,9 @@ const requireAuth = (req, res, next) => (req.user ? next() : res.status(401).jso
 const requireAdmin = (req, res, next) =>
   !req.user ? res.status(401).json({ error: 'auth_required' })
   : req.user.role !== 'admin' ? res.status(403).json({ error: 'forbidden' }) : next();
+const requireNotTeacher = (req, res, next) =>
+  !req.user ? res.status(401).json({ error: 'auth_required' })
+  : req.user.role === 'teacher' ? res.status(403).json({ error: 'forbidden' }) : next();
 /** Cheap CSRF defence: browsers can't add this header cross-site without a CORS preflight we never allow. */
 const requireFetchHeader = (req, res, next) =>
   ['GET', 'HEAD', 'OPTIONS'].includes(req.method) || req.get('X-Requested-With') === 'fetch' ? next() : res.status(403).json({ error: 'csrf' });
@@ -64,6 +67,8 @@ router.post('/google', async (req, res, next) => {
   try {
     const credential = req.body && req.body.credential;
     if (typeof credential !== 'string' || credential.length > 4096) return res.status(400).json({ error: 'bad_request' });
+    const requestedRole = req.body && req.body.role;
+    if (!['student', 'teacher'].includes(requestedRole)) return res.status(400).json({ error: 'bad_request' });
     let payload;
     try {
       payload = (await google.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID })).getPayload();
@@ -73,12 +78,12 @@ router.post('/google', async (req, res, next) => {
     const isAdmin = adminEmails.has(payload.email.toLowerCase());
     const { rows } = await query(
       `INSERT INTO users (name, email, google_id, role, last_login_at)
-       VALUES ($1, $2, $3, CASE WHEN $4 THEN 'admin' ELSE 'user' END, now())
+       VALUES ($1, $2, $3, $4, now())
        ON CONFLICT (google_id) DO UPDATE
          SET name = EXCLUDED.name, email = EXCLUDED.email, last_login_at = now(),
-             role = CASE WHEN $4 THEN 'admin' ELSE users.role END
+             role = CASE WHEN $5 THEN 'admin' ELSE users.role END
        RETURNING *`,
-      [payload.name || payload.email.split('@')[0], payload.email, payload.sub, isAdmin]
+      [payload.name || payload.email.split('@')[0], payload.email, payload.sub, requestedRole, isAdmin]
     );
     const user = rows[0];
     if (user.account_status === 'banned') return res.status(403).json({ error: 'account_banned' });
@@ -109,4 +114,4 @@ router.post('/admin-login', async (req, res, next) => {
 
 router.post('/logout', (req, res) => res.clearCookie(COOKIE).json({ ok: true }));
 
-module.exports = { router, loadUser, requireAuth, requireAdmin, requireFetchHeader, COOKIE, sign, userFromToken };
+module.exports = { router, loadUser, requireAuth, requireAdmin, requireNotTeacher, requireFetchHeader, COOKIE, sign, userFromToken };

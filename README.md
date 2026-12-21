@@ -33,11 +33,15 @@ Socials also supports:
 
 ## Socials
 
-The standalone `/socials` page provides an official-post feed, direct messages, public and private study groups, school leagues, discovery, reactions, comments, sharing, reports, blocks, unread badges, and settings.
+The standalone `/socials` page includes an official-post feed, student chat and groups, school leagues, and populated public-group and league discovery. Signup offers a self-declared student or teacher role. Teachers can view the official feed and aggregate league insights; student conversation APIs and chat sockets reject teacher accounts. Only administrators can publish official feed posts.
 
-Only administrators can publish official posts. School lists are maintained from the admin page. PostgreSQL stores groups, memberships, messages, reports, moderation settings, schools, and reactions. The database schema is idempotent and is applied at startup.
+Student and teacher profiles require a unique lowercase username. The server enforces username uniqueness and a 30-day change cooldown. The startup schema maps legacy `user` roles to `student`, and no longer fabricates usernames or adds unapproved schools from free-text profile entries. Schools remain admin-managed; requests for unlisted schools are stored for review.
 
-Socket.IO uses the existing `m500_session` httpOnly cookie. WebSocket connections require same-origin access unless an explicit origin is listed in `ALLOWED_ORIGINS`.
+Known gaps against the full Socials product specification: student following/follower features (including follower-ranked student discovery), teacher verification management, public read-only league previews, and group join approval are not implemented yet. Group removals currently include a seven-day rejoin restriction; confirm this policy before treating it as a product requirement.
+
+Back up an existing PostgreSQL database before deploying schema changes. The migration maps legacy `user` roles to `student`; fresh and upgraded database behavior still needs PostgreSQL integration testing.
+
+Socket.IO uses the existing `m500_session` httpOnly cookie. WebSocket connections require same-origin access unless an explicit origin is listed in `ALLOWED_ORIGINS`. Multi-instance deployments require a Redis adapter.
 
 ## Deployment
 

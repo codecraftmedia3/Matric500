@@ -102,30 +102,51 @@ const publicUser = (u) =>
     progress: u.user_progress || {},
     username: u.username,
     profile: { name: u.name, grade: u.grade, school: u.school, schoolId: u.school_id, stream: u.stream },
-    profileComplete: !!(u.name && u.grade && u.school && u.stream),
+    profileComplete: !!(u.name && u.username && u.grade && u.school && u.stream),
   };
+
+async function profileIsComplete(user) {
+  const account = publicUser(user);
+  if (!account || account.profileComplete || user.role === 'admin') return !!account;
+  if (!(user.name && user.username && user.grade && user.stream)) return false;
+  const { rows } = await query(
+    `SELECT 1 FROM school_requests WHERE user_id=$1 AND status='open' LIMIT 1`,
+    [user.user_id]
+  );
+  return rows.length > 0;
+}
 
 const router = express.Router();
 
-router.get('/config', (req, res) => {
-  res.json({ user: publicUser(req.user), googleClientId: process.env.GOOGLE_CLIENT_ID || null, adminLogin: !!(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) });
+router.get('/config', async (req, res, next) => {
+  try {
+    const user = publicUser(req.user);
+    if (user) user.profileComplete = await profileIsComplete(req.user);
+    res.json({ user, googleClientId: process.env.GOOGLE_CLIENT_ID || null, adminLogin: !!(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) });
+  } catch (err) { next(err); }
 });
 
-router.get('/roadmap', requireAuth, (req, res) => {
-  if (req.user.role !== 'admin' && !publicUser(req.user).profileComplete) {
-    return res.status(403).json({ error: 'profile_incomplete' });
-  }
-  res.json({ user: publicUser(req.user), subjects: visibleRoadmap(req.user) });
+router.get('/roadmap', requireAuth, async (req, res, next) => {
+  try {
+    if (req.user.role !== 'admin' && !await profileIsComplete(req.user)) {
+      return res.status(403).json({ error: 'profile_incomplete' });
+    }
+    const user = publicUser(req.user);
+    user.profileComplete = true;
+    res.json({ user, subjects: visibleRoadmap(req.user) });
+  } catch (err) { next(err); }
 });
 
 router.put('/profile', requireAuth, async (req, res, next) => {
   try {
-    const { name, grade, schoolId, schoolName, school, stream } = req.body || {};
+    const { name, username: rawUsername, grade, schoolId, schoolName, school, stream } = req.body || {};
     const n = typeof name === 'string' ? name.trim() : '';
+    const username = typeof rawUsername === 'string' ? rawUsername.trim().toLowerCase() : '';
     const g = grade === null || grade === '' ? null : Number(grade);
     const typedSchool = typeof schoolName === 'string' ? schoolName.trim().replace(/\s+/g, ' ')
       : typeof school === 'string' ? school.trim().replace(/\s+/g, ' ') : '';
     if (n.length < 1 || n.length > 80) return res.status(400).json({ error: 'bad_request' });
+    if (rawUsername !== undefined && !/^[a-z0-9_]{3,30}$/.test(username)) return res.status(400).json({ error: 'bad_username' });
     if (g !== null && !(Number.isInteger(g) && g >= 9 && g <= 12)) return res.status(400).json({ error: 'bad_request' });
     if (typedSchool.length > 120) return res.status(400).json({ error: 'bad_request' });
     if (stream !== null && stream !== undefined && !['natural', 'social'].includes(stream)) return res.status(400).json({ error: 'bad_request' });
@@ -134,6 +155,18 @@ router.put('/profile', requireAuth, async (req, res, next) => {
     }
     if ((schoolId === undefined || schoolId === null || schoolId === '') && typedSchool.length > 120) return res.status(400).json({ error: 'bad_request' });
     const { rows } = await transaction(async (client) => {
+      if (username) {
+        const { rows: currentRows } = await client.query(
+          `SELECT username,username_changed_at > now() - interval '30 days' AS username_change_locked
+             FROM users WHERE user_id=$1 FOR UPDATE`,
+          [req.user.user_id]
+        );
+        const current = currentRows[0];
+        if (!current) throw Object.assign(new Error('auth_required'), { code: 'auth_required', status: 401 });
+        if (current.username !== username && current.username_change_locked) {
+          throw Object.assign(new Error('username_cooldown'), { code: 'username_cooldown', status: 429 });
+        }
+      }
       let school = null;
       if (schoolId) {
         const found = await client.query('SELECT school_id,name FROM schools WHERE school_id=$1 AND active', [schoolId]);
@@ -156,18 +189,24 @@ router.put('/profile', requireAuth, async (req, res, next) => {
           );
         }
       }
-      const schoolNameValue = school ? school.name : (typedSchool || null);
+      const schoolNameValue = school ? school.name : null;
       const updated = await client.query(
-        `UPDATE users SET name=$2, grade=$3, school=$4, school_id=$5, stream=$6, updated_at=now()
-          WHERE user_id=$1 RETURNING name,grade,school,school_id,stream`,
-        [req.user.user_id, n, g, schoolNameValue, school && school.school_id, stream || null]
+        `UPDATE users SET name=$2, grade=$3, school=$4, school_id=$5, stream=$6,
+                          username=coalesce($7,username),
+                          username_changed_at=CASE WHEN $7 IS NOT NULL AND username IS DISTINCT FROM $7 THEN now() ELSE username_changed_at END,
+                          updated_at=now()
+          WHERE user_id=$1 RETURNING name,grade,school,school_id,stream,username`,
+        [req.user.user_id, n, g, schoolNameValue, school && school.school_id, stream || null, username || null]
       );
       if (!updated.rows[0]) throw Object.assign(new Error('auth_required'), { code: 'auth_required', status: 401 });
       await afterProfileChange(client, req.user.user_id, school && school.school_id, g);
       return updated.rows;
     });
     res.json({ ok: true, profile: { ...rows[0], schoolId: rows[0].school_id } });
-  } catch (err) { next(err); }
+  } catch (err) {
+    if (err.code === '23505' && err.constraint === 'users_username_lower_idx') return res.status(409).json({ error: 'username_taken' });
+    next(err);
+  }
 });
 
 router.get('/subjects/:key/grades/:grade', requireAuth, guardGrade, (req, res) => res.json(req.grade));

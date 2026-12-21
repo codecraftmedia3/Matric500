@@ -9,7 +9,7 @@
   const state = {
     user: null, posts: [], conversations: [], active: null, socket: null,
     cursor: null, commentsOpen: new Set(), sharePost: null, toastTimer: null,
-    searchResult: null, schools: [],
+    searchResult: null, schools: [], discoverPage: 1,
   };
   const friendly = {
     group_limit: 'You can own up to five groups at a time.',
@@ -63,6 +63,7 @@
   function setSection(section, options = {}) {
     const allowed = ['feed', 'chats', 'discover', 'leagues', 'settings'];
     if (!allowed.includes(section)) section = 'feed';
+    if (state.user && state.user.role === 'teacher' && !['feed', 'leagues'].includes(section)) section = 'feed';
     document.querySelectorAll('.social-section').forEach((view) => view.classList.toggle('hidden', view.id !== `${section}Section`));
     document.querySelectorAll('[data-section]').forEach((button) => {
       if (button.dataset.section === section) button.setAttribute('aria-current', 'page');
@@ -72,6 +73,7 @@
     if (!options.keepHash) history.replaceState(null, '', `${location.pathname}#/${section}`);
     if (section === 'feed' && !state.posts.length) loadFeed();
     if (section === 'chats') loadConversations();
+    if (section === 'discover') loadDiscover();
     if (section === 'leagues') loadLeagues();
     if (section === 'settings') loadSettings();
   }
@@ -305,6 +307,12 @@
 
   async function loadLeagues() {
     try {
+      if (state.user.role === 'teacher') {
+        const standings = await api('/api/socials/leaderboard');
+        $('myLeague').innerHTML = '<p class="muted-copy">Teacher accounts can view aggregate school and grade performance, but do not have access to student league chats.</p>';
+        $('leagueLeaderboard').innerHTML = standings.leagues.length ? standings.leagues.map((item) => `<div class="leader-row"><span class="leader-rank">${item.rank}</span><span><span class="leader-name">${esc(item.name)}</span><span class="leader-sub"> · ${item.members} learners</span></span><span class="leader-score">${item.averageDone} done</span></div>`).join('') : '<p class="muted-copy">No league data yet. Rankings appear when a league has at least three learners.</p>';
+        return;
+      }
       const [conversations, standings] = await Promise.all([
         api('/api/socials/conversations'), api('/api/socials/leaderboard'),
       ]);
@@ -340,6 +348,30 @@
       state.searchResult = await api(`/api/socials/search?q=${encodeURIComponent(query.trim())}`);
       renderSearchResults();
     } catch (error) { results.innerHTML = `<div class="card muted-copy">${esc(messageFor(error))}</div>`; }
+  }
+
+  async function loadDiscover(page = state.discoverPage) {
+    if (state.user && state.user.role === 'teacher') return;
+    const target = $('discoverHighlights');
+    target.innerHTML = '<div class="card muted-copy">Loading study communities…</div>';
+    try {
+      const data = await api(`/api/socials/discover?page=${encodeURIComponent(page)}`);
+      state.discoverPage = data.page;
+      const section = (title, items, render, empty) => `<section class="card result-section"><h2>${title}</h2>${items.length ? items.map(render).join('') : `<p class="muted-copy">${empty}</p>`}</section>`;
+      const group = (item, trending) => `<div class="result-row"><div><p class="result-name">${esc(item.name)}</p><p class="result-description">${esc(item.description || 'Public study group')}${item.subject ? ` · ${esc(item.subject)}` : ''}${trending ? ` · ${Number(item.recent_messages)} recent messages` : ` · ${Number(item.members)} members`}</p></div><button type="button" class="button button-outline" data-join-group="${esc(item.id)}">Join</button></div>`;
+      const leagues = data.leagues || [];
+      const sections = [
+        section('Popular public groups', data.groups || [], (item) => group(item, false), 'No public groups found yet.'),
+        section('Trending this week', data.trending || [], (item) => group(item, true), 'No groups have recent activity yet.'),
+        section('League leaderboard', leagues, (item) => `<div class="leader-row"><span class="leader-rank">${item.rank}</span><span><span class="leader-name">${esc(item.name)}</span><span class="leader-sub"> · ${Number(item.members)} learners</span></span><span class="leader-score">${Number(item.averageDone)} done</span></div>`, 'No league data yet. Rankings appear when a league has at least three learners.'),
+      ];
+      if (data.page > 1 || data.hasMore) {
+        sections.push(`<nav class="discover-pages" aria-label="Discover pages">${data.page > 1 ? `<button type="button" class="button button-outline" data-discover-page="${data.page - 1}">Previous</button>` : ''}<span class="subtle">Page ${data.page}</span>${data.hasMore ? `<button type="button" class="button button-outline" data-discover-page="${data.page + 1}">Next</button>` : ''}</nav>`);
+      }
+      target.innerHTML = sections.join('');
+    } catch (error) {
+      target.innerHTML = `<div class="card muted-copy">${esc(messageFor(error))}</div>`;
+    }
   }
 
   function renderSearchResults() {
@@ -429,8 +461,20 @@
       $('socialUserName').textContent = config.user.profile?.name || config.user.name || '';
       if (config.user.role === 'admin') $('socialAdminLink').classList.remove('hidden');
       if (config.user.role === 'admin') $('postComposer').classList.remove('hidden');
-      connectSocket();
-      await Promise.all([loadFeed(), loadConversations(), loadSchools()]);
+      if (config.user.role === 'teacher') {
+        document.body.classList.add('teacher-mode');
+        document.querySelectorAll('[data-section="chats"], [data-section="discover"], [data-section="settings"]').forEach((button) => button.classList.add('hidden'));
+        document.querySelectorAll('[data-section="leagues"]').forEach((button) => { button.lastChild.textContent = ' Insights'; });
+        $('chatsSection').classList.add('hidden');
+        $('discoverSection').classList.add('hidden');
+        $('settingsSection').classList.add('hidden');
+        $('socialAside').classList.add('hidden');
+      } else {
+        connectSocket();
+      }
+      const initialLoads = [loadFeed()];
+      if (config.user.role !== 'teacher') initialLoads.push(loadConversations(), loadSchools());
+      await Promise.all(initialLoads);
       refreshUnread();
       setInterval(refreshUnread, 60000);
       const hash = location.hash;
@@ -497,6 +541,7 @@
       return;
     }
     if (button.dataset.startDm) return startDm(button.dataset.startDm);
+    if (button.dataset.discoverPage) return loadDiscover(Number(button.dataset.discoverPage));
     if (button.dataset.joinGroup) {
       try {
         await api(`/api/socials/conversations/${encodeURIComponent(button.dataset.joinGroup)}/join`, { method: 'POST', body: JSON.stringify({}) });

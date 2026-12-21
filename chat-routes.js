@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const { query, transaction } = require('./db');
-const { requireAuth, requireAdmin } = require('./auth');
+const { requireAuth, requireAdmin, requireNotTeacher } = require('./auth');
 const chat = require('./chat-service');
 const hub = require('./hub');
 
@@ -68,13 +68,16 @@ user.delete('/posts/:id/comments/:commentId', handle(async (req, res) => {
   res.json({ ok: true });
 }));
 
+user.get('/leaderboard', handle(async (req, res) => res.json({ leagues: await chat.leaderboard() })));
+user.use(requireNotTeacher);
+
 user.get('/conversations', handle(async (req, res) => res.json({ conversations: await chat.listConversations(req.user.user_id) })));
 user.get('/unread', handle(async (req, res) => {
   const conversations = await chat.listConversations(req.user.user_id);
   res.json({ unread: conversations.reduce((sum, item) => sum + Number(item.unread || 0), 0), conversations: conversations.map(({ convId, unread }) => ({ convId, unread })) });
 }));
 user.get('/search', handle(async (req, res) => res.json(await chat.search(req.user.user_id, req.query.q))));
-user.get('/leaderboard', handle(async (req, res) => res.json({ leagues: await chat.leaderboard() })));
+user.get('/discover', handle(async (req, res) => res.json(await chat.discover(req.user.user_id, req.query.page))));
 
 user.post('/conversations/dm', handle(async (req, res) => {
   const result = await chat.createDm(req.user.user_id, req.body && req.body.userId);

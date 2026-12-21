@@ -38,6 +38,20 @@ function checkRate(userId) {
 }
 
 async function afterProfileChange(client, userId, schoolId, grade) {
+  const { rows: accountRows } = await client.query('SELECT role FROM users WHERE user_id=$1', [userId]);
+  if (accountRows[0] && accountRows[0].role === 'teacher') {
+    const { rows } = await client.query(
+      `DELETE FROM conversation_members cm USING conversations c
+        WHERE cm.conv_id=c.conv_id AND cm.user_id=$1 AND c.kind='league'
+        RETURNING cm.conv_id`,
+      [userId]
+    );
+    for (const row of rows) {
+      hub.leaveUserConversation(userId, row.conv_id);
+      hub.toUser(userId, 'conv:removed', { convId: row.conv_id });
+    }
+    return;
+  }
   const old = await client.query(
     `SELECT cm.conv_id FROM conversation_members cm JOIN conversations c USING(conv_id)
       WHERE cm.user_id = $1 AND c.kind = 'league'
@@ -78,7 +92,7 @@ async function afterProfileChange(client, userId, schoolId, grade) {
 async function access(convId, userId) {
   validateUuid(convId);
   const { rows } = await db.query(
-    `SELECT c.*, cm.role, cm.joined_at, u.school_id AS user_school_id, u.grade AS user_grade
+    `SELECT c.*, cm.role, cm.joined_at, u.school_id AS user_school_id, u.grade AS user_grade, u.role AS user_role
        FROM conversations c
        JOIN conversation_members cm ON cm.conv_id = c.conv_id AND cm.user_id = $2
        JOIN users u ON u.user_id = $2
@@ -87,6 +101,14 @@ async function access(convId, userId) {
     [convId, userId]
   );
   if (!rows[0]) throw problem('not_found', 404);
+  if (rows[0].user_role === 'teacher') throw problem('forbidden', 403);
+  if (rows[0].kind === 'dm') {
+    const { rows: peers } = await db.query(
+      'SELECT user_id FROM conversation_members WHERE conv_id=$1 AND user_id<>$2',
+      [convId, userId]
+    );
+    if (peers[0]) await assertUnblocked(db, userId, peers[0].user_id);
+  }
   return rows[0];
 }
 
@@ -160,22 +182,50 @@ async function sendMessage(userId, input) {
   const { rows: sender } = await db.query('SELECT name, username FROM users WHERE user_id=$1', [userId]);
   message = { ...message, senderName: sender[0].name, senderUsername: sender[0].username };
   lastMessages.set(userId, { fingerprint, at: Date.now() });
-  hub.toConversation(convId, 'message:new', message);
-  const { rows: members } = await db.query('SELECT user_id FROM conversation_members WHERE conv_id=$1 AND user_id<>$2', [convId, userId]);
-  for (const member of members) hub.toUser(member.user_id, 'unread:changed', { convId });
+  const { rows: members } = await db.query(
+    `SELECT cm.user_id FROM conversation_members cm
+      WHERE cm.conv_id=$1 AND NOT EXISTS (
+        SELECT 1 FROM user_blocks b
+         WHERE (b.blocker_id=cm.user_id AND b.blocked_id=$2)
+            OR (b.blocker_id=$2 AND b.blocked_id=cm.user_id)
+      )`,
+    [convId, userId]
+  );
+  for (const member of members) {
+    hub.toUser(member.user_id, 'message:new', message);
+    if (member.user_id !== userId) hub.toUser(member.user_id, 'unread:changed', { convId });
+  }
   return message;
 }
 
 async function listConversations(userId) {
+  const { rows: accountRows } = await db.query(
+    `SELECT role,school_id,grade FROM users WHERE user_id=$1 AND account_status='active'`,
+    [userId]
+  );
+  const account = accountRows[0];
+  if (account && account.role === 'student' && account.school_id && account.grade) {
+    await db.transaction((client) => afterProfileChange(client, userId, account.school_id, account.grade));
+  }
   const { rows } = await db.query(
     `SELECT c.conv_id AS "convId", c.kind, c.name, c.description, c.visibility, c.subject,
             c.owner_id AS "ownerId", c.invite_code AS "inviteCode", c.school_id AS "schoolId",
             c.grade, c.last_message_at AS "lastMessageAt", cm.role, cm.joined_at AS "joinedAt",
             (SELECT count(*)::int FROM messages m
               WHERE m.conv_id=c.conv_id AND m.message_id > coalesce(cm.last_read_id, 0)
-                AND m.sender_id <> $1 AND m.deleted_at IS NULL AND m.created_at >= cm.joined_at) AS unread,
+                AND m.sender_id <> $1 AND m.deleted_at IS NULL AND m.created_at >= cm.joined_at
+                AND NOT EXISTS (
+                  SELECT 1 FROM user_blocks b
+                   WHERE (b.blocker_id=$1 AND b.blocked_id=m.sender_id)
+                      OR (b.blocker_id=m.sender_id AND b.blocked_id=$1)
+                )) AS unread,
             (SELECT CASE WHEN m.deleted_at IS NOT NULL THEN 'Message deleted' ELSE left(m.body, 160) END
                FROM messages m WHERE m.conv_id=c.conv_id AND m.created_at >= cm.joined_at
+                 AND NOT EXISTS (
+                   SELECT 1 FROM user_blocks b
+                    WHERE (b.blocker_id=$1 AND b.blocked_id=m.sender_id)
+                       OR (b.blocker_id=m.sender_id AND b.blocked_id=$1)
+                 )
                ORDER BY m.message_id DESC LIMIT 1) AS preview,
             (SELECT u.name FROM conversation_members peer
                JOIN users u ON u.user_id=peer.user_id
@@ -189,6 +239,12 @@ async function listConversations(userId) {
        FROM conversation_members cm JOIN conversations c USING(conv_id)
        JOIN users me ON me.user_id=$1
       WHERE cm.user_id=$1 AND (c.kind <> 'league' OR (c.school_id=me.school_id AND c.grade=me.grade))
+        AND NOT (c.kind='dm' AND EXISTS (
+          SELECT 1 FROM conversation_members peer JOIN user_blocks b
+            ON (b.blocker_id=$1 AND b.blocked_id=peer.user_id)
+            OR (b.blocker_id=peer.user_id AND b.blocked_id=$1)
+           WHERE peer.conv_id=c.conv_id AND peer.user_id<>$1
+        ))
       ORDER BY c.last_message_at DESC NULLS LAST, c.created_at DESC`,
     [userId]
   );
@@ -209,8 +265,13 @@ async function messages(userId, convId, before) {
        FROM messages m JOIN users u ON u.user_id=m.sender_id
        LEFT JOIN news_posts n ON n.id=m.shared_post_id
       WHERE m.conv_id=$1 AND m.message_id < $2::bigint AND m.created_at >= $3
+        AND NOT EXISTS (
+          SELECT 1 FROM user_blocks b
+           WHERE (b.blocker_id=$4 AND b.blocked_id=m.sender_id)
+              OR (b.blocker_id=m.sender_id AND b.blocked_id=$4)
+        )
       ORDER BY m.message_id DESC LIMIT 50`,
-    [convId, limitBefore, c.joined_at]
+    [convId, limitBefore, c.joined_at, userId]
   );
   return rows.reverse();
 }
@@ -219,7 +280,9 @@ async function createDm(userId, targetId) {
   validateUuid(targetId);
   if (userId === targetId) throw problem('bad_request');
   return db.transaction(async (client) => {
-    const { rows: targetRows } = await client.query('SELECT user_id, name, username, dm_policy, school_id, grade FROM users WHERE user_id=$1 AND account_status=\'active\'', [targetId]);
+    const { rows: accountRows } = await client.query('SELECT role FROM users WHERE user_id=$1 AND account_status=\'active\'', [userId]);
+    if (!accountRows[0] || accountRows[0].role === 'teacher') throw problem('forbidden', 403);
+    const { rows: targetRows } = await client.query('SELECT user_id, name, username, dm_policy, school_id, grade FROM users WHERE user_id=$1 AND account_status=\'active\' AND role <> \'teacher\'', [targetId]);
     const target = targetRows[0];
     if (!target) throw problem('not_found', 404);
     await assertUnblocked(client, userId, targetId);
@@ -256,6 +319,7 @@ async function createGroup(userId, body) {
   return db.transaction(async (client) => {
     const { rows: userRows } = await client.query('SELECT role FROM users WHERE user_id=$1 AND account_status=\'active\'', [userId]);
     if (!userRows[0]) throw problem('auth_required', 401);
+    if (userRows[0].role === 'teacher') throw problem('forbidden', 403);
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [userId]);
     if (userRows[0].role !== 'admin') {
       const { rows } = await client.query('SELECT count(*)::int AS owned FROM conversations WHERE kind=\'group\' AND owner_id=$1', [userId]);
@@ -277,6 +341,9 @@ async function createGroup(userId, body) {
 
 async function joinGroup(userId, convId, inviteCode) {
   validateUuid(convId);
+  const { rows: userRows } = await db.query('SELECT role,account_status FROM users WHERE user_id=$1', [userId]);
+  if (!userRows[0] || userRows[0].account_status !== 'active') throw problem('auth_required', 401);
+  if (userRows[0].role === 'teacher') throw problem('forbidden', 403);
   const { rows } = await db.query('SELECT * FROM conversations WHERE conv_id=$1 AND kind=\'group\'', [convId]);
   const c = rows[0];
   if (!c) throw problem('not_found', 404);
@@ -432,6 +499,11 @@ async function search(userId, rawQuery) {
   const { rows: users } = await db.query(
     `SELECT user_id AS id, name, username FROM users
       WHERE account_status='active' AND user_id<>$1 AND
+        role = 'student' AND NOT EXISTS (
+          SELECT 1 FROM user_blocks b
+           WHERE (b.blocker_id=$1 AND b.blocked_id=users.user_id)
+              OR (b.blocker_id=users.user_id AND b.blocked_id=$1)
+        ) AND
         (position(lower($2) in lower(name))>0 OR position(lower($2) in lower(username))>0)
       ORDER BY name LIMIT 10`,
     [userId, q]
@@ -450,6 +522,43 @@ async function search(userId, rawQuery) {
     [q]
   );
   return { people: users, groups, posts: posts.map((post) => ({ ...post, id: String(post.id) })) };
+}
+
+async function discover(userId, pageValue) {
+  const page = Number.parseInt(pageValue, 10) || 1;
+  if (page < 1 || page > 1000) throw problem('bad_request');
+  const offset = (page - 1) * 10;
+  const [groups, trending] = await Promise.all([
+    db.query(
+      `SELECT c.conv_id AS id,c.name,c.description,c.subject,count(cm.user_id)::int AS members
+         FROM conversations c LEFT JOIN conversation_members cm USING(conv_id)
+        WHERE c.kind='group' AND c.visibility='public'
+        GROUP BY c.conv_id ORDER BY members DESC,c.name ASC,c.conv_id ASC LIMIT 11 OFFSET $1`,
+      [offset]
+    ),
+    db.query(
+      `SELECT c.conv_id AS id,c.name,c.description,c.subject,count(m.message_id)::int AS recent_messages,
+              max(m.created_at) AS last_activity
+         FROM conversations c JOIN messages m USING(conv_id)
+        WHERE c.kind='group' AND c.visibility='public' AND m.deleted_at IS NULL
+          AND m.created_at >= now() - interval '7 days'
+          AND NOT EXISTS (
+            SELECT 1 FROM user_blocks b
+             WHERE (b.blocker_id=$1 AND b.blocked_id=m.sender_id)
+                OR (b.blocker_id=m.sender_id AND b.blocked_id=$1)
+          )
+        GROUP BY c.conv_id
+        ORDER BY recent_messages DESC,last_activity DESC,c.name ASC,c.conv_id ASC LIMIT 11 OFFSET $2`,
+      [userId, offset]
+    ),
+  ]);
+  return {
+    page,
+    groups: groups.rows.slice(0, 10),
+    trending: trending.rows.slice(0, 10),
+    hasMore: groups.rows.length > 10 || trending.rows.length > 10,
+    leagues: await leaderboard(),
+  };
 }
 
 async function postComments(postId) {
@@ -509,6 +618,6 @@ async function listPosts(userId) {
 module.exports = {
   problem, validateUuid, access, sendMessage, listConversations, messages, createDm,
   createGroup, joinGroup, leaveGroup, updateGroup, deleteMessage, report, search,
-  leaderboard, listPosts, afterProfileChange, REACTIONS, assertUnblocked,
+  leaderboard, discover, listPosts, afterProfileChange, REACTIONS, assertUnblocked,
   postComments, addPostComment,
 };

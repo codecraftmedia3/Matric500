@@ -22,9 +22,9 @@ const store = {
 };
 
 let progress = (ME && ME.progress) || {};
-let profile = (ME && ME.profile) ? { ...ME.profile } : {};
+let profile = (ME && ME.profile) ? { ...ME.profile, username: ME.username || '' } : { username: ME && ME.username || '' };
 let schoolOptions = [];
-let profileSaved = !!(profile.grade != null || profile.school || profile.stream);
+let profileSaved = !!(ME && ME.profileComplete);
 let editingProfile = !profileSaved;
 let toured = store.get('m500_tour_done', false);
 let current = null;                 // subject key on the subject view
@@ -242,6 +242,7 @@ function renderProfile() {
   const identity = editingProfile ? `
     <div class="mt-4 space-y-4">
       <label class="block text-sm font-bold">Name<input id="nameInput" maxlength="80" autocomplete="name" value="${esc(profile.name || (ME && ME.name) || '')}" class="${field}"></label>
+      <label class="block text-sm font-bold">Username<input id="usernameInput" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(profile.username || '')}" placeholder="your_username" class="${field}"><span class="text-xs font-normal text-muted">Lowercase letters, numbers, and underscores. Changes are limited to once every 30 days.</span></label>
       <label class="block text-sm font-bold">Grade
         <select id="gradeInput" class="${field}"><option value="">Choose…</option>${[9, 10, 11, 12].map((g) => `<option value="${g}" ${Number(profile.grade) === g ? 'selected' : ''}>Grade ${g}</option>`).join('')}</select></label>
       <label class="block text-sm font-bold">School<select id="schoolInput" class="${field}">${schoolOptionsHtml}</select>
@@ -256,6 +257,7 @@ function renderProfile() {
       </div></div>` : `
     <dl class="mt-4 grid grid-cols-2 gap-4 text-sm">
       <div><dt class="text-xs font-bold uppercase tracking-widest text-muted">Name</dt><dd class="mt-0.5 font-semibold">${esc(profile.name || (ME && ME.name) || '-')}</dd></div>
+      <div><dt class="text-xs font-bold uppercase tracking-widest text-muted">Username</dt><dd class="mt-0.5 font-semibold">@${esc(profile.username || '-')}</dd></div>
       <div><dt class="text-xs font-bold uppercase tracking-widest text-muted">Grade</dt><dd class="mt-0.5 font-semibold">${esc(profile.grade ?? '-')}</dd></div>
       <div><dt class="text-xs font-bold uppercase tracking-widest text-muted">School</dt><dd class="mt-0.5 font-semibold">${esc(profile.school || '-')}</dd></div>
       <div><dt class="text-xs font-bold uppercase tracking-widest text-muted">Field</dt><dd class="mt-0.5 font-semibold">${streamName}</dd></div>
@@ -284,15 +286,16 @@ function renderProfile() {
 
 async function saveProfile() {
   const name = $('nameInput').value.trim();
+  const username = $('usernameInput').value.trim().toLowerCase();
   const gradeValue = $('gradeInput').value;
   const schoolChoice = $('schoolInput').value;
   const schoolName = $('schoolNameInput').value.trim();
   const stream = document.querySelector('input[name="streamInput"]:checked')?.value || null;
   const grade = gradeValue ? Number(gradeValue) : null;
   const btn = $('profileSaveBtn');
-  if (name.length < 1 || name.length > 80 || (grade !== null && ![9, 10, 11, 12].includes(grade)) ||
+  if (name.length < 1 || name.length > 80 || !/^[a-z0-9_]{3,30}$/.test(username) || !schoolChoice || (grade !== null && ![9, 10, 11, 12].includes(grade)) ||
       (schoolChoice === '__missing__' && (schoolName.length < 1 || schoolName.length > 120))) {
-    $('saveNote').textContent = 'Check your name, grade, and school.';
+    $('saveNote').textContent = 'Check your name, username, grade, and school.';
     return;
   }
   btn.disabled = true;
@@ -300,19 +303,26 @@ async function saveProfile() {
   try {
     const school = schoolOptions.find((item) => item.id === schoolChoice);
     const profileData = {
-      name, grade, stream,
+      name, username, grade, stream,
       schoolId: schoolChoice === '__missing__' ? null : schoolChoice || null,
       schoolName: schoolChoice === '__missing__' ? schoolName : '',
     };
     const r = await fetch('/api/profile', { method: 'PUT', credentials: 'same-origin', headers: API_HEADERS, body: JSON.stringify(profileData) });
-    if (!r.ok) throw new Error('save_failed');
-    profile = { name, grade, school: school ? school.name : schoolChoice === '__missing__' ? schoolName : '', schoolId: school ? school.id : null, stream };
+    if (!r.ok) {
+      const result = await r.json().catch(() => ({}));
+      throw new Error(result.error || 'save_failed');
+    }
+    profile = { name, username, grade, school: school ? school.name : schoolChoice === '__missing__' ? '' : '', schoolId: school ? school.id : null, stream };
     profileSaved = true; editingProfile = false;
     renderProfile();
     $('saveNote').textContent = 'Saved';
-  } catch {
+  } catch (error) {
     btn.disabled = false;
-    $('saveNote').textContent = 'Could not save. Try again.';
+    $('saveNote').textContent = error.message === 'username_taken'
+      ? 'That username is unavailable. Try another one.'
+      : error.message === 'username_cooldown'
+        ? 'You can change your username once every 30 days.'
+        : 'Could not save. Try again.';
   }
 }
 

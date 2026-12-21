@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
   account_status              text        NOT NULL DEFAULT 'active'
                               CHECK (account_status IN ('active','banned')),
   ban_reason                  text,
-  role                        text        NOT NULL DEFAULT 'user' CHECK (role IN ('user','admin')),
+  role                        text        NOT NULL DEFAULT 'student' CHECK (role IN ('student','teacher','admin')),
   token_version               integer     NOT NULL DEFAULT 0,
   user_progress               jsonb       NOT NULL DEFAULT '{}'::jsonb
                               CHECK (jsonb_typeof(user_progress) = 'object'),
@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS users (
   school                      text CHECK (char_length(school) <= 120),
   stream                      text CHECK (stream IN ('natural','social'))
 );
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+UPDATE users SET role = 'student' WHERE role = 'user';
+ALTER TABLE users ALTER COLUMN role SET DEFAULT 'student';
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('student','teacher','admin'));
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_idx ON users (lower(email));
 CREATE INDEX IF NOT EXISTS users_status_idx ON users (account_status);
 CREATE INDEX IF NOT EXISTS users_registered_idx ON users (registration_date DESC);
@@ -58,21 +62,14 @@ CREATE TABLE IF NOT EXISTS schools (
 );
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username_changed_at timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS school_id uuid REFERENCES schools(school_id) ON DELETE SET NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS dm_policy text NOT NULL DEFAULT 'everyone' CHECK (dm_policy IN ('everyone','shared'));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_until timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mute_reason text;
-UPDATE users
-   SET username = left(regexp_replace(lower(coalesce(name, 'student')), '[^a-z0-9]+', '_', 'g'), 32)
-                || '_' || substr(user_id::text, 1, 8)
- WHERE username IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_idx ON users (lower(username)) WHERE username IS NOT NULL;
 CREATE INDEX IF NOT EXISTS users_school_grade_idx ON users (school_id, grade);
 
-INSERT INTO schools (name)
-SELECT DISTINCT btrim(school) FROM users
- WHERE school IS NOT NULL AND btrim(school) <> ''
-ON CONFLICT (name_key) DO NOTHING;
 UPDATE users u SET school_id = s.school_id
   FROM schools s
  WHERE u.school_id IS NULL AND u.school IS NOT NULL

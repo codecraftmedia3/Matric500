@@ -5,7 +5,7 @@ const API_HEADERS = { 'Content-Type': 'application/json', 'X-Requested-With': 'f
 let cfg = null;
 let schools = [];
 
-const needsProfile = (u) => u && u.role !== 'admin' && !(u.profile && u.profile.name && u.profile.grade && u.profile.school && u.profile.stream);
+const needsProfile = (u) => u && u.role !== 'admin' && !u.profileComplete;
 
 function showStep(n) {
   $('step1').classList.toggle('hidden', n !== 1);
@@ -44,7 +44,8 @@ function initGoogle() {
     callback: async ({ credential }) => {
       $('gsiMsg').textContent = 'Signing you in…';
       try {
-        const r = await fetch('/api/auth/google', { method: 'POST', credentials: 'same-origin', headers: API_HEADERS, body: JSON.stringify({ credential }) });
+        const role = document.querySelector('input[name="accountRole"]:checked')?.value || 'student';
+        const r = await fetch('/api/auth/google', { method: 'POST', credentials: 'same-origin', headers: API_HEADERS, body: JSON.stringify({ credential, role }) });
         if (r.ok) {
           const nextCfg = await loadConfig();
           if (nextCfg && needsProfile(nextCfg.user)) {
@@ -66,6 +67,7 @@ function initGoogle() {
 
 function populateProfile(user) {
   const p = user && user.profile ? user.profile : {};
+  $('pUsername').value = user && user.username || '';
   $('pName').value = p.name || user?.name || '';
   $('pGrade').value = p.grade ? String(p.grade) : '';
   const schoolSelect = $('pSchool');
@@ -101,12 +103,14 @@ $('pSchool').addEventListener('change', () => {
 $('profileForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   const name = $('pName').value.trim();
+  const username = $('pUsername').value.trim().toLowerCase();
   const grade = Number($('pGrade').value) || null;
   const schoolChoice = $('pSchool').value;
   const schoolName = $('pSchoolName').value.trim();
   const stream = document.querySelector('input[name=stream]:checked')?.value || null;
 
   showError('name', '');
+  showError('username', '');
   showError('grade', '');
   showError('school', '');
   showError('stream', '');
@@ -114,6 +118,7 @@ $('profileForm').addEventListener('submit', async (event) => {
 
   let invalid = false;
   if (name.length < 1 || name.length > 80) { showError('name', 'Enter a valid full name (1-80 characters).'); invalid = true; }
+  if (!/^[a-z0-9_]{3,30}$/.test(username)) { showError('username', 'Use 3–30 lowercase letters, numbers, or underscores.'); invalid = true; }
   if (grade === null || ![9, 10, 11, 12].includes(grade)) { showError('grade', 'Choose a grade from 9 to 12.'); invalid = true; }
   if (!schoolChoice || (schoolChoice === '__missing__' && (schoolName.length < 1 || schoolName.length > 120))) {
     showError('school', 'Choose a school or enter the name if it is not listed.'); invalid = true;
@@ -126,13 +131,18 @@ $('profileForm').addEventListener('submit', async (event) => {
   $('profileStatus').textContent = 'Saving…';
   try {
     const profileData = {
-      name, grade, stream,
+      name, username, grade, stream,
       schoolId: schoolChoice === '__missing__' ? null : schoolChoice,
       schoolName: schoolChoice === '__missing__' ? schoolName : '',
     };
     const r = await fetch('/api/profile', { method: 'PUT', credentials: 'same-origin', headers: API_HEADERS, body: JSON.stringify(profileData) });
     if (!r.ok) {
-      $('profileStatus').textContent = 'Could not save. Please check the fields and try again.';
+      const error = await r.json().catch(() => ({}));
+      $('profileStatus').textContent = error.error === 'username_taken'
+        ? 'That username is unavailable. Try another one.'
+        : error.error === 'username_cooldown'
+          ? 'You can change your username once every 30 days.'
+          : 'Could not save. Please check the fields and try again.';
       return;
     }
     location.replace('/');
