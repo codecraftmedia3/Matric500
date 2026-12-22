@@ -16,6 +16,7 @@ const aiRoutes = require('./ai-routes');
 const news = require('./news-routes');
 const schools = require('./schools');
 const chat = require('./chat-routes');
+const profileRoutes = require('./profile-routes');
 const { attachChatSocket } = require('./chat-socket');
 
 /* ---------- fail fast on bad configuration ---------- */
@@ -34,7 +35,7 @@ function createApp() {
     scriptSrc: ["'self'", "'unsafe-inline'", 'https://cdn.tailwindcss.com', 'https://cdnjs.cloudflare.com', 'https://accounts.google.com'],
     styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://accounts.google.com'],
     fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-    imgSrc: ["'self'", 'data:', 'https://*.googleusercontent.com'],
+    imgSrc: ["'self'", 'data:', 'https:', 'https://*.googleusercontent.com'],
     connectSrc: ["'self'", 'https://accounts.google.com'],
     frameSrc: ["'self'", 'https://accounts.google.com'],
   } },
@@ -54,6 +55,7 @@ function createApp() {
   app.use('/api', schools.public);
   app.use('/api', news.user);
   app.use('/api/socials', chat.user);
+  app.use('/api/socials', profileRoutes);
   app.use('/api/admin/chat', chat.admin);
   app.use('/api/admin', schools.admin);
   app.use('/api/admin', news.admin);

@@ -230,6 +230,9 @@ async function listConversations(userId) {
             (SELECT u.name FROM conversation_members peer
                JOIN users u ON u.user_id=peer.user_id
               WHERE peer.conv_id=c.conv_id AND c.kind='dm' AND peer.user_id<>$1 LIMIT 1) AS "peerName",
+            (SELECT u.avatar_url FROM conversation_members peer
+               JOIN users u ON u.user_id=peer.user_id
+              WHERE peer.conv_id=c.conv_id AND c.kind='dm' AND peer.user_id<>$1 LIMIT 1) AS "peerAvatar",
             (SELECT u.username FROM conversation_members peer
                JOIN users u ON u.user_id=peer.user_id
               WHERE peer.conv_id=c.conv_id AND c.kind='dm' AND peer.user_id<>$1 LIMIT 1) AS "peerUsername"

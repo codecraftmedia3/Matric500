@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "check": "node --check server.js && node --check auth.js && node --check db.js && node --check roadmap.js && node --check chat-routes.js && node --check chat-service.js && node --check chat-socket.js && node --check profile-routes.js && node --check socials.js && node --check app.js && node --check admin.js && node --check schools.js"
   },
   "dependencies": {
     "compression": "^1.7.4",

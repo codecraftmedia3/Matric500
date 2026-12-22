@@ -9,7 +9,7 @@
   const state = {
     user: null, posts: [], conversations: [], active: null, socket: null,
     cursor: null, commentsOpen: new Set(), sharePost: null, toastTimer: null,
-    searchResult: null, schools: [], discoverPage: 1,
+    searchResult: null, schools: [], discoverPage: 1, chatFilter: 'all', profile: null, viewedProfileId: null,
   };
   const friendly = {
     group_limit: 'You can own up to five groups at a time.',
@@ -61,7 +61,7 @@
   };
 
   function setSection(section, options = {}) {
-    const allowed = ['feed', 'chats', 'discover', 'leagues', 'settings'];
+    const allowed = ['feed', 'chats', 'discover', 'leagues', 'profile', 'settings'];
     if (!allowed.includes(section)) section = 'feed';
     if (state.user && state.user.role === 'teacher' && !['feed', 'leagues'].includes(section)) section = 'feed';
     document.querySelectorAll('.social-section').forEach((view) => view.classList.toggle('hidden', view.id !== `${section}Section`));
@@ -75,6 +75,7 @@
     if (section === 'chats') loadConversations();
     if (section === 'discover') loadDiscover();
     if (section === 'leagues') loadLeagues();
+    if (section === 'profile') loadProfile();
     if (section === 'settings') loadSettings();
   }
 
@@ -122,7 +123,7 @@
   function conversationMarkup(conversation) {
     const name = displayName(conversation);
     return `<button type="button" class="conversation-item" data-open-conversation="${esc(conversation.convId)}" aria-current="${state.active && state.active.convId === conversation.convId ? 'true' : 'false'}">
-      <span class="avatar" aria-hidden="true">${esc(initials(name))}</span><span class="conversation-copy"><strong>${esc(name)}</strong><span>${esc(conversation.preview || viewLabel(conversation.kind))}</span></span>
+      ${conversation.kind === 'dm' && conversation.peerAvatar ? `<span class="avatar"><img src="${esc(conversation.peerAvatar)}" alt=""></span>` : `<span class="avatar" aria-hidden="true">${esc(initials(name))}</span>`}<span class="conversation-copy"><strong>${esc(name)}</strong><span>${esc(conversation.preview || viewLabel(conversation.kind))}</span></span>
       ${conversation.unread ? `<span class="badge" aria-label="${Number(conversation.unread)} unread">${Number(conversation.unread) > 99 ? '99+' : Number(conversation.unread)}</span>` : ''}
     </button>`;
   }
@@ -132,7 +133,7 @@
       const data = await api('/api/socials/conversations');
       state.conversations = data.conversations;
       const filter = $('conversationFilter').value.trim().toLowerCase();
-      const visible = state.conversations.filter((item) => `${displayName(item)} ${item.preview || ''}`.toLowerCase().includes(filter));
+      const visible = state.conversations.filter((item) => (state.chatFilter === 'all' || (state.chatFilter === 'dm' ? item.kind === 'dm' : item.kind !== 'dm')) && `${displayName(item)} ${item.preview || ''}`.toLowerCase().includes(filter));
       $('conversationList').innerHTML = visible.length ? visible.map(conversationMarkup).join('') : '<p class="muted-copy">No conversations yet. Find a classmate or group in Discover.</p>';
       updateUnread();
       if (state.active) {
@@ -146,6 +147,8 @@
   function updateChatHeading() {
     if (!state.active) return;
     $('activeChatTitle').textContent = displayName(state.active);
+    $('activeChatAvatar').innerHTML = state.active.kind === 'dm' && state.active.peerAvatar ? `<img src="${esc(state.active.peerAvatar)}" alt="">` : esc(initials(displayName(state.active)));
+    $('activeChatAvatar').setAttribute('aria-label', `${displayName(state.active)} avatar`);
     const count = state.active.kind === 'league' ? `${state.active.grade ? `Grade ${state.active.grade}` : ''} · ${viewLabel(state.active.kind)}` : viewLabel(state.active.kind);
     $('activeChatSubtitle').textContent = count;
   }
@@ -314,17 +317,43 @@
         return;
       }
       const [conversations, standings] = await Promise.all([
-        api('/api/socials/conversations'), api('/api/socials/leaderboard'),
+        api('/api/socials/conversations'), api('/api/socials/my-league/leaderboard'),
       ]);
       const league = conversations.conversations.find((item) => item.kind === 'league');
       $('myLeague').innerHTML = league
         ? `<div class="card-heading"><div><p class="eyebrow">YOUR AUTOMATIC LEAGUE</p><h2>${esc(league.name)}</h2><p class="muted-copy">${esc(league.preview || 'Your classmates share this league.')}</p></div><button type="button" class="button button-primary" data-open-conversation="${esc(league.convId)}">Open league chat</button></div>`
         : `<p class="muted-copy">Set your school and grade in <a href="/#profile">your profile</a> to join a league. If your school is missing, report it from profile settings.</p>`;
-      $('leagueLeaderboard').innerHTML = standings.leagues.length ? standings.leagues.map((item) => `<div class="leader-row"><span class="leader-rank">${item.rank}</span><span><span class="leader-name">${esc(item.name)}</span><span class="leader-sub"> · ${item.members} learners</span></span><span class="leader-score">${item.averageDone} done</span></div>`).join('') : '<p class="muted-copy">League rankings will appear when at least three learners share a school and grade.</p>';
+      $('leagueLeaderboard').innerHTML = standings.students.length ? standings.students.map((item) => `<div class="leader-row ${item.id===state.user.userId?'my-rank':''}"><span class="leader-rank">${item.rank}</span><span><span class="leader-name">${esc(item.name)}${item.id===state.user.userId?' · You':''}</span><span class="leader-sub"> @${esc(item.username || 'student')}</span></span><span class="leader-score">${Number(item.roadmapProgress)} done</span></div>`).join('') : '<p class="muted-copy">League rankings appear after your school and grade are set and your league has members.</p>';
     } catch (error) {
       $('myLeague').textContent = messageFor(error);
       $('leagueLeaderboard').textContent = messageFor(error);
     }
+  }
+
+  async function loadProfile(id = null) {
+    try {
+      const endpoint = id ? `/api/socials/profiles/${encodeURIComponent(id)}` : '/api/socials/me';
+      const { profile } = id ? await api(endpoint) : await api(endpoint);
+      state.profile = profile; state.viewedProfileId = id;
+      const own = !id;
+      const avatar = profile.avatarUrl ? `<img src="${esc(profile.avatarUrl)}" alt="${esc(profile.name)} profile photo">` : `<span>${esc(initials(profile.name))}</span>`;
+      let actions = '';
+      if (!own) {
+        const follow = profile.followStatus === 'accepted' ? 'Following · Unfollow' : profile.followStatus === 'pending' ? 'Requested · Cancel' : profile.visibility === 'private' ? 'Request to follow' : 'Follow';
+        const friend = profile.friends ? 'Friends' : profile.friendRequestStatus === 'pending' ? (profile.sentFriendRequest ? 'Request sent' : 'Respond to request') : 'Add friend';
+        actions = `<div class="profile-actions"><button class="button button-primary" data-follow-user="${esc(profile.id)}">${follow}</button><button class="button button-outline" data-friend-user="${esc(profile.id)}" ${profile.friends || profile.friendRequestStatus ? 'disabled' : ''}>${friend}</button>${profile.friends ? `<button class="button button-outline" data-friend-remove="${esc(profile.id)}">Remove friend</button>` : ''}<button class="button button-outline" data-start-dm="${esc(profile.id)}">Message</button></div>`;
+      }
+      const form = own ? `<form id="profileEditForm" class="profile-edit-form"><label>Bio<textarea name="bio" maxlength="300" rows="3">${esc(profile.bio || '')}</textarea></label><label>Profile photo URL<input name="avatarUrl" type="url" maxlength="2048" value="${esc(profile.avatarUrl || '')}" placeholder="https://…"></label><label>Cover photo URL<input name="coverUrl" type="url" maxlength="2048" value="${esc(profile.coverUrl || '')}" placeholder="https://…"></label><label>Profile visibility<select name="visibility"><option value="public" ${profile.visibility === 'public' ? 'selected' : ''}>Public</option><option value="private" ${profile.visibility === 'private' ? 'selected' : ''}>Private</option></select></label><button class="button button-primary" type="submit">Save profile</button><span id="profileSaveStatus" role="status"></span></form>` : '';
+      $('profileCard').innerHTML = `<div class="profile-cover">${profile.coverUrl ? `<img src="${esc(profile.coverUrl)}" alt="" loading="lazy">` : ''}</div><div class="profile-identity"><div class="profile-avatar">${avatar}</div><div class="profile-heading"><h2>${esc(profile.name)}</h2><p>@${esc(profile.username || 'student')} · ${profile.visibility === 'private' ? 'Private profile' : 'Public profile'}</p><div class="profile-stats"><span><strong>${Number(profile.followers || 0)}</strong> followers</span><span><strong>${Number(profile.following || 0)}</strong> following</span><span><strong>${Number(profile.friendsCount || 0)}</strong> friends</span></div></div></div>${profile.canViewRestricted === false ? '<p class="muted-copy">This is a private profile. Follow and wait for approval to view profile details.</p>' : `<p class="profile-bio">${esc(profile.bio || 'No bio added yet.')}</p><p class="muted-copy">${profile.grade ? `Grade ${esc(profile.grade)}` : ''}${profile.school ? ` · ${esc(profile.school)}` : ''}</p>`}${actions}${form}`;
+      if (own) {
+        const [follows, friends, close] = await Promise.all([api('/api/socials/follow-requests'),api('/api/socials/friend-requests'),api('/api/socials/close-friends')]);
+        $('followRequests').innerHTML = follows.requests.length ? follows.requests.map(x=>`<div class="relationship-row"><span>${esc(x.name)} <small>@${esc(x.username)}</small></span><span><button class="small-action" data-follow-approve="${esc(x.id)}">Approve</button><button class="small-action" data-follow-decline="${esc(x.id)}">Decline</button></span></div>`).join('') : '<p class="muted-copy">No pending follow requests.</p>';
+        $('friendRequests').innerHTML = friends.requests.length ? friends.requests.map(x=>`<div class="relationship-row"><span>${esc(x.name)} <small>@${esc(x.username)}</small></span><span><button class="small-action" data-friend-accept="${Number(x.id)}">Accept</button><button class="small-action" data-friend-decline="${Number(x.id)}">Decline</button></span></div>`).join('') : '<p class="muted-copy">No pending friend requests.</p>';
+        $('closeFriendsList').innerHTML = close.friends.length ? close.friends.map(x=>`<div class="relationship-row"><span>${esc(x.name)} <small>@${esc(x.username)}</small></span><button class="small-action" data-close-remove="${esc(x.id)}">Remove</button></div>`).join('') : '<p class="muted-copy">Your Close Friends list is empty. Add people from your accepted friends list.</p>';
+        const friendList=await api('/api/socials/friends');
+        $('closeFriendsList').insertAdjacentHTML('beforeend', friendList.friends.filter(x=>!close.friends.some(c=>c.id===x.id)).map(x=>`<div class="relationship-row"><span>${esc(x.name)} <small>@${esc(x.username)}</small></span><button class="small-action" data-close-add="${esc(x.id)}">Add to Close Friends</button></div>`).join(''));
+      }
+    } catch (error) { $('profileCard').innerHTML = `<p class="error-copy">${esc(messageFor(error))}</p>`; }
   }
 
   async function loadSettings() {
@@ -363,7 +392,7 @@
       const sections = [
         section('Popular public groups', data.groups || [], (item) => group(item, false), 'No public groups found yet.'),
         section('Trending this week', data.trending || [], (item) => group(item, true), 'No groups have recent activity yet.'),
-        section('League leaderboard', leagues, (item) => `<div class="leader-row"><span class="leader-rank">${item.rank}</span><span><span class="leader-name">${esc(item.name)}</span><span class="leader-sub"> · ${Number(item.members)} learners</span></span><span class="leader-score">${Number(item.averageDone)} done</span></div>`, 'No league data yet. Rankings appear when a league has at least three learners.'),
+        section('School league overview', leagues, (item) => `<div class="leader-row"><span class="leader-rank">${item.rank}</span><span><span class="leader-name">${esc(item.name)}</span><span class="leader-sub"> · ${Number(item.members)} learners</span></span><span class="leader-score">${Number(item.averageDone)} done</span></div>`, 'No league data yet. Rankings appear when a league has at least three learners.'),
       ];
       if (data.page > 1 || data.hasMore) {
         sections.push(`<nav class="discover-pages" aria-label="Discover pages">${data.page > 1 ? `<button type="button" class="button button-outline" data-discover-page="${data.page - 1}">Previous</button>` : ''}<span class="subtle">Page ${data.page}</span>${data.hasMore ? `<button type="button" class="button button-outline" data-discover-page="${data.page + 1}">Next</button>` : ''}</nav>`);
@@ -381,7 +410,7 @@
     const groups = results.groups.filter((group) => !subject || String(group.subject || '').toLowerCase() === subject);
     const part = (title, items, render, empty) => `<section class="card result-section"><h2>${title}</h2>${items.length ? items.map(render).join('') : `<p class="muted-copy">${empty}</p>`}</section>`;
     $('searchResults').innerHTML = [
-      part('People', results.people, (person) => `<div class="result-row"><div><p class="result-name">${esc(person.name)}</p><p class="result-description">@${esc(person.username)}</p></div><button type="button" class="button button-outline" data-start-dm="${esc(person.id)}">Message</button></div>`, 'No matching students.'),
+      part('People', results.people, (person) => `<div class="result-row"><div><p class="result-name">${esc(person.name)}</p><p class="result-description">@${esc(person.username)}</p></div><div class="row-actions"><button type="button" class="button button-outline" data-view-profile="${esc(person.id)}">Profile</button><button type="button" class="button button-outline" data-start-dm="${esc(person.id)}">Message</button></div></div>`, 'No matching students.'),
       part('Public groups', groups, (group) => `<div class="result-row"><div><p class="result-name">${esc(group.name)}</p><p class="result-description">${esc(group.description || 'Open study group')}${group.subject ? ` · ${esc(group.subject)}` : ''}</p></div><button type="button" class="button button-outline" data-join-group="${esc(group.id)}">Join</button></div>`, 'No public groups match this search and subject.'),
       part('Official posts', results.posts, (post) => `<div class="result-row"><div><p class="result-name">${esc(post.title)}</p><p class="result-description">${esc(post.excerpt)}</p></div><a class="button button-outline" href="/socials#/post/${encodeURIComponent(post.id)}">Open</a></div>`, 'No matching posts.'),
     ].join('');
@@ -468,6 +497,7 @@
         $('chatsSection').classList.add('hidden');
         $('discoverSection').classList.add('hidden');
         $('settingsSection').classList.add('hidden');
+        $('profileSection').classList.add('hidden');
         $('socialAside').classList.add('hidden');
       } else {
         connectSocket();
@@ -480,7 +510,7 @@
       const hash = location.hash;
       const join = hash.match(/^#\/join\/([A-Za-z0-9_-]{12,40})$/);
       const post = hash.match(/^#\/post\/([^/]+)$/);
-      const section = hash.match(/^#\/(feed|chats|discover|leagues|settings)$/);
+      const section = hash.match(/^#\/(feed|chats|discover|leagues|profile|settings)$/);
       if (join) {
         try {
           const result = await api(`/api/socials/join/${encodeURIComponent(join[1])}`, { method: 'POST' });
@@ -541,6 +571,14 @@
       return;
     }
     if (button.dataset.startDm) return startDm(button.dataset.startDm);
+    if (button.dataset.viewProfile) { setSection('profile'); return loadProfile(button.dataset.viewProfile); }
+    if (button.dataset.followUser) { try { const current=state.profile; if(current && current.followStatus){await api(`/api/socials/profiles/${encodeURIComponent(button.dataset.followUser)}/follow`,{method:'DELETE'});toast('Follow removed.');}else{const r=await api(`/api/socials/profiles/${encodeURIComponent(button.dataset.followUser)}/follow`,{method:'POST',body:'{}'});toast(r.status==='pending'?'Follow request sent.':'You are now following this profile.');} await loadProfile(button.dataset.followUser); } catch(e){toast(messageFor(e));} return; }
+    if (button.dataset.friendRemove) { try { await api(`/api/socials/friends/${encodeURIComponent(button.dataset.friendRemove)}`,{method:'DELETE'}); await loadProfile(button.dataset.friendRemove); } catch(e){toast(messageFor(e));} return; }
+    if (button.dataset.friendUser) { try { await api(`/api/socials/profiles/${encodeURIComponent(button.dataset.friendUser)}/friend-requests`,{method:'POST',body:'{}'}); toast('Friend request sent.'); await loadProfile(button.dataset.friendUser); } catch(e){toast(messageFor(e));} return; }
+    if (button.dataset.followApprove || button.dataset.followDecline) { const id=button.dataset.followApprove||button.dataset.followDecline, action=button.dataset.followApprove?'approve':'decline'; try { await api(`/api/socials/follow-requests/${encodeURIComponent(id)}/${action}`,{method:'POST',body:'{}'}); await loadProfile(); } catch(e){toast(messageFor(e));} return; }
+    if (button.dataset.friendAccept || button.dataset.friendDecline) { const id=button.dataset.friendAccept||button.dataset.friendDecline, action=button.dataset.friendAccept?'accept':'decline'; try { await api(`/api/socials/friend-requests/${encodeURIComponent(id)}/${action}`,{method:'POST',body:'{}'}); await loadProfile(); } catch(e){toast(messageFor(e));} return; }
+    if (button.dataset.closeAdd) { try { await api(`/api/socials/close-friends/${encodeURIComponent(button.dataset.closeAdd)}`,{method:'POST',body:'{}'}); await loadProfile(); } catch(e){toast(messageFor(e));} return; }
+    if (button.dataset.closeRemove) { try { await api(`/api/socials/close-friends/${encodeURIComponent(button.dataset.closeRemove)}`,{method:'DELETE'}); await loadProfile(); } catch(e){toast(messageFor(e));} return; }
     if (button.dataset.discoverPage) return loadDiscover(Number(button.dataset.discoverPage));
     if (button.dataset.joinGroup) {
       try {
@@ -615,6 +653,10 @@
 
   document.addEventListener('submit', async (event) => {
     const form = event.target;
+    if (form.id === 'profileEditForm') {
+      event.preventDefault(); const data=new FormData(form); const button=form.querySelector('button[type=submit]'); button.disabled=true; $('profileSaveStatus').textContent='Saving…';
+      try { await api('/api/socials/me',{method:'PUT',body:JSON.stringify({bio:data.get('bio'),avatarUrl:data.get('avatarUrl'),coverUrl:data.get('coverUrl'),visibility:data.get('visibility')})}); $('profileSaveStatus').textContent='Profile saved.'; await loadProfile(); } catch(e){$('profileSaveStatus').textContent=messageFor(e);} finally{button.disabled=false;} return;
+    }
     if (form.id === 'postComposer') {
       event.preventDefault();
       const button = form.querySelector('button[type="submit"]');
@@ -702,10 +744,11 @@
   });
   $('conversationFilter').addEventListener('input', () => {
     const q = $('conversationFilter').value.trim().toLowerCase();
-    const filtered = state.conversations.filter((item) => `${displayName(item)} ${item.preview || ''}`.toLowerCase().includes(q));
+    const filtered = state.conversations.filter((item) => (state.chatFilter === 'all' || (state.chatFilter === 'dm' ? item.kind === 'dm' : item.kind !== 'dm')) && `${displayName(item)} ${item.preview || ''}`.toLowerCase().includes(q));
     $('conversationList').innerHTML = filtered.length ? filtered.map(conversationMarkup).join('') : '<p class="muted-copy">No matching conversations.</p>';
   });
   $('subjectFilter').addEventListener('change', renderSearchResults);
+  document.querySelectorAll('[data-chat-filter]').forEach((button)=>button.addEventListener('click',()=>{state.chatFilter=button.dataset.chatFilter;document.querySelectorAll('[data-chat-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));$('conversationFilter').dispatchEvent(new Event('input'));}));
   $('messageInput').addEventListener('input', () => {
     if (state.socket && state.socket.connected && state.active) state.socket.emit('typing', { convId: state.active.convId });
   });
@@ -737,7 +780,7 @@
     location.replace('/login.html');
   });
   window.addEventListener('hashchange', () => {
-    const section = location.hash.match(/^#\/(feed|chats|discover|leagues|settings)$/);
+    const section = location.hash.match(/^#\/(feed|chats|discover|leagues|profile|settings)$/);
     if (section) setSection(section[1], { keepHash: true });
     else if (location.hash.startsWith('#/post/')) { setSection('feed', { keepHash: true }); loadFeed(); }
   });

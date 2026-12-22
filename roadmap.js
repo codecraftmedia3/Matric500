@@ -101,7 +101,7 @@ const publicUser = (u) =>
     premium: true,
     progress: u.user_progress || {},
     username: u.username,
-    profile: { name: u.name, grade: u.grade, school: u.school, schoolId: u.school_id, stream: u.stream },
+    profile: { name: u.name, grade: u.grade, school: u.school, schoolId: u.school_id, stream: u.stream, bio: u.bio || '', avatarUrl: u.avatar_url || null, coverUrl: u.cover_url || null, visibility: u.profile_visibility || 'public' },
     profileComplete: !!(u.name && u.username && u.grade && u.school && u.stream),
   };
 

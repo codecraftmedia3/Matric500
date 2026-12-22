@@ -63,6 +63,9 @@ test('Socials files exist and contain escaped text rendering and hash routing', 
   assert.match(html, /id="feedSection"/);
   assert.match(html, /id="chatsSection"/);
   assert.match(html, /id="discoverSection"/);
+  assert.match(html, /id="profileSection"/);
+  assert.match(html, /data-chat-filter="dm"/);
+  assert.match(html, /data-chat-filter="group"/);
   assert.match(css, /@media \(max-width: 760px\)/);
   assert.match(js, /const esc =/);
   assert.match(js, /replaceState/);
@@ -70,10 +73,13 @@ test('Socials files exist and contain escaped text rendering and hash routing', 
 
 test('database schema is idempotent and includes Socials tables', () => {
   const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
-  for (const table of ['schools', 'conversations', 'conversation_members', 'messages', 'chat_reports', 'post_reactions', 'banned_words']) {
+  for (const table of ['schools', 'conversations', 'conversation_members', 'messages', 'chat_reports', 'post_reactions', 'banned_words', 'social_follows', 'social_friend_requests', 'social_close_friends']) {
     assert.match(schema, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`, 'i'));
   }
   assert.match(schema, /CREATE TABLE IF NOT EXISTS schools/i);
   assert.match(schema, /ALTER TABLE news_posts ADD COLUMN IF NOT EXISTS pinned/i);
   assert.match(schema, /ALTER TABLE news_posts ADD COLUMN IF NOT EXISTS announcement/i);
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS profile_visibility/i);
+  const routes = fs.readFileSync(path.join(__dirname, 'profile-routes.js'), 'utf8');
+  for (const route of ['/profiles/:id/follow', '/friend-requests/:id/:action', '/close-friends/:id']) assert.ok(routes.includes(route));
 });

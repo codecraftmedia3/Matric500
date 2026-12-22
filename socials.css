@@ -205,7 +205,7 @@ textarea { resize: vertical; }
   .chat-workspace.mobile-chat-open .active-chat { display: flex; }
   .mobile-only { display: grid; }
   .message { max-width: 91%; }
-  .mobile-nav { position: fixed; z-index: 9; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, 1fr); min-height: 60px; padding: 5px 4px calc(5px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: rgba(255,255,255,.97); backdrop-filter: blur(12px); }
+  .mobile-nav { position: fixed; z-index: 9; inset: auto 0 0; display: grid; grid-template-columns: repeat(6, 1fr); min-height: 60px; padding: 5px 4px calc(5px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: rgba(255,255,255,.97); backdrop-filter: blur(12px); }
   .teacher-mode .mobile-nav { grid-template-columns: repeat(2, 1fr); }
   .mobile-nav button { position: relative; display: flex; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 9px; font-weight: 700; }
   .mobile-nav button > span { font-size: 17px; line-height: 1.2; }
@@ -227,3 +227,34 @@ textarea { resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Profile and relationship controls */
+.profile-card { overflow: hidden; padding: 0 18px 18px; }
+.profile-cover { height: 150px; margin: 0 -18px; overflow: hidden; background: linear-gradient(115deg, #173d32, #b7d76a); }
+.profile-cover img { width: 100%; height: 100%; object-fit: cover; }
+.profile-identity { display: flex; align-items: end; gap: 15px; margin-top: -36px; position: relative; }
+.profile-avatar { display: grid; flex: 0 0 82px; width: 82px; height: 82px; place-items: center; overflow: hidden; border: 4px solid var(--surface); border-radius: 50%; background: var(--lime); color: var(--ink); font-size: 28px; font-weight: 900; }
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.profile-heading h2 { margin: 0; font: 800 23px "Bricolage Grotesque", Figtree, sans-serif; }
+.profile-heading p { margin: 3px 0; color: var(--muted); font-size: 12px; }
+.profile-stats { display: flex; flex-wrap: wrap; gap: 13px; margin-top: 8px; color: var(--muted); font-size: 11px; }
+.profile-stats strong { color: var(--ink); }
+.profile-bio { margin: 14px 0 5px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
+.profile-actions, .row-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+.profile-edit-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 14px; margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--line); }
+.profile-edit-form label { display: grid; gap: 5px; font-size: 12px; font-weight: 800; }
+.profile-edit-form label:first-child { grid-column: 1/-1; }
+.profile-edit-form textarea { resize: vertical; }
+.profile-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 12px 0; }
+.profile-columns h2, #profileSection > .card h2 { margin: 0 0 10px; font: 800 17px "Bricolage Grotesque", Figtree, sans-serif; }
+.relationship-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.relationship-row small { color: var(--muted); }
+.chat-list-tools { display: grid; gap: 9px; }
+.chat-type-tabs { display: flex; gap: 5px; }
+.chat-type-tabs button { flex: 1; min-height: 34px; border: 1px solid var(--line); border-radius: 9px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 800; }
+.chat-type-tabs button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: white; }
+@media (max-width: 900px) { .profile-columns { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .profile-edit-form { grid-template-columns: 1fr; } .profile-edit-form label:first-child { grid-column: auto; } .profile-identity { align-items: center; } .profile-heading h2 { font-size: 19px; } .profile-avatar { width: 70px; height: 70px; flex-basis: 70px; } }
+
+.avatar img, .chat-heading-avatar img { width:100%; height:100%; object-fit:cover; border-radius:inherit; }
+.chat-heading-avatar { flex:0 0 38px; }

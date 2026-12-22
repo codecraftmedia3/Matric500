@@ -272,8 +272,10 @@ function renderProfile() {
     ? hard.map((i) => `<li class="flex items-center justify-between gap-3 py-2 text-sm"><button data-goto="${esc(i)}" class="text-left hover:underline">${esc(INDEX[i].title)}</button><span class="shrink-0 rounded px-2 py-0.5 text-[10px] font-bold" style="background:${TIERS[INDEX[i].grade].f};color:${TIERS[INDEX[i].grade].k}">${esc(INDEX[i].subject)} · G${INDEX[i].grade}</span></li>`).join('')
     : '<li class="py-2 text-sm text-muted">Nothing marked challenging yet.</li>';
 
+  const profileAvatar = profile.avatarUrl ? `<img src="${esc(profile.avatarUrl)}" alt="Profile photo" class="h-16 w-16 rounded-full border-2 border-line object-cover">` : `<span class="grid h-16 w-16 place-items-center rounded-full bg-volt text-xl font-extrabold">${esc(firstName().slice(0,1).toUpperCase() || '?')}</span>`;
   $('view-profile').innerHTML = `
     <h1 class="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">Profile</h1>
+    <div class="mt-4 flex items-center gap-4 rounded-2xl border border-line bg-surface p-4">${profileAvatar}<div><p class="font-bold">${esc(profile.name || (ME && ME.name) || '')}</p><p class="text-sm text-muted">@${esc(profile.username || '')} · ${profile.visibility === 'private' ? 'Private' : 'Public'} profile</p><p class="mt-1 text-sm text-muted">${esc(profile.bio || 'Add a bio and profile photos in Socials.')}</p><a href="/socials#/profile" class="mt-2 inline-block text-sm font-bold text-green">Edit social profile →</a></div></div>
     <div class="mt-6 grid gap-6 lg:grid-cols-2">
       <section class="rounded-2xl border border-line bg-surface p-5" aria-labelledby="pInfo"><h2 id="pInfo" class="font-display text-xl font-extrabold">About you</h2>${identity}
         <p class="mt-4 text-xs text-muted">${esc((ME && ME.email) || '')}</p></section>
@@ -312,7 +314,7 @@ async function saveProfile() {
       const result = await r.json().catch(() => ({}));
       throw new Error(result.error || 'save_failed');
     }
-    profile = { name, username, grade, school: school ? school.name : schoolChoice === '__missing__' ? '' : '', schoolId: school ? school.id : null, stream };
+    profile = { ...profile, name, username, grade, school: school ? school.name : schoolChoice === '__missing__' ? '' : '', schoolId: school ? school.id : null, stream };
     profileSaved = true; editingProfile = false;
     renderProfile();
     $('saveNote').textContent = 'Saved';

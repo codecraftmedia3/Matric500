@@ -204,3 +204,44 @@ CREATE TABLE IF NOT EXISTS moderation_audit (
   detail text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Social profile and relationship foundations (idempotent startup schema extension).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text NOT NULL DEFAULT '' CHECK (char_length(bio) <= 300);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS cover_url text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_visibility text NOT NULL DEFAULT 'public' CHECK (profile_visibility IN ('public','private'));
+
+CREATE TABLE IF NOT EXISTS social_follows (
+  follower_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  followed_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  status text NOT NULL CHECK (status IN ('pending','accepted')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (follower_id, followed_id),
+  CHECK (follower_id <> followed_id)
+);
+CREATE INDEX IF NOT EXISTS social_follows_followed_idx ON social_follows(followed_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS social_follows_follower_idx ON social_follows(follower_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS social_friend_requests (
+  request_id bigserial PRIMARY KEY,
+  requester_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  recipient_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  status text NOT NULL CHECK (status IN ('pending','accepted','declined','cancelled','removed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (requester_id <> recipient_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS social_friend_requests_pending_pair_idx
+  ON social_friend_requests(LEAST(requester_id, recipient_id), GREATEST(requester_id, recipient_id)) WHERE status='pending';
+CREATE UNIQUE INDEX IF NOT EXISTS social_friendships_pair_idx
+  ON social_friend_requests(LEAST(requester_id, recipient_id), GREATEST(requester_id, recipient_id)) WHERE status='accepted';
+CREATE INDEX IF NOT EXISTS social_friend_requests_recipient_idx ON social_friend_requests(recipient_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS social_close_friends (
+  owner_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  friend_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(owner_id, friend_id),
+  CHECK(owner_id <> friend_id)
+);
