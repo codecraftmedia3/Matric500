@@ -67,6 +67,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS school_id uuid REFERENCES schools(sch
 ALTER TABLE users ADD COLUMN IF NOT EXISTS dm_policy text NOT NULL DEFAULT 'everyone' CHECK (dm_policy IN ('everyone','shared'));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_until timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mute_reason text;
+ALTER TABLE users ALTER COLUMN username DROP NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_idx ON users (lower(username)) WHERE username IS NOT NULL;
 CREATE INDEX IF NOT EXISTS users_school_grade_idx ON users (school_id, grade);
 

@@ -105,8 +105,13 @@ router.post('/admin-login', async (req, res, next) => {
     if (typeof email !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'bad_request' });
     if (!(safeEq(email.trim().toLowerCase(), AE) & safeEq(password, AP))) return res.status(401).json({ error: 'invalid_credentials' });
     const { rows } = await query(
-      `INSERT INTO users (name, email, google_id, role, last_login_at) VALUES ('Admin', $1, $2, 'admin', now())
-       ON CONFLICT (google_id) DO UPDATE SET role = 'admin', account_status = 'active', last_login_at = now() RETURNING *`,
+      `INSERT INTO users (name, email, google_id, role, username, last_login_at)
+       VALUES ('Admin', $1, $2, 'admin', 'admin_' || substr(md5(lower($1)), 1, 24), now())
+       ON CONFLICT (google_id) DO UPDATE
+         SET role = 'admin', account_status = 'active',
+             username = COALESCE(users.username, EXCLUDED.username),
+             last_login_at = now()
+       RETURNING *`,
       [AE, 'local:' + AE]);
     res.cookie(COOKIE, sign(rows[0]), cookieOpts).json({ ok: true, admin: true });
   } catch (err) { next(err); }

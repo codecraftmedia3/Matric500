@@ -16,6 +16,16 @@ test('profile and relationship schema is idempotently declared', () => {
   }
 });
 
+test('username is optional for profile completion and stays unique when set', () => {
+  const sql = read('schema.sql');
+  const column = sql.indexOf('ALTER TABLE users ADD COLUMN IF NOT EXISTS username text;');
+  const nullableMigration = sql.indexOf('ALTER TABLE users ALTER COLUMN username DROP NOT NULL;');
+  const uniqueIndex = sql.indexOf('CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_idx');
+  assert.ok(column >= 0 && nullableMigration > column && uniqueIndex > nullableMigration);
+  assert.match(sql, /users_username_lower_idx ON users \(lower\(username\)\) WHERE username IS NOT NULL/i);
+  assert.match(read('db.js'), /readFileSync\(require\('path'\)\.join\(__dirname, 'schema\.sql'\)/);
+});
+
 test('profile APIs expose independent follows, friendship, and private Close Friends', () => {
   const routes = read('profile-routes.js');
   for (const route of ["'/profiles/:id/follow'", "'/follow-requests'", "'/profiles/:id/friend-requests'", "'/friend-requests/:id/:action'", "'/close-friends/:id'"]) {
