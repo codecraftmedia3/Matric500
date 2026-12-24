@@ -35,9 +35,19 @@ const cls = (id) => ({ done:'is-done', challenging:'is-hard' }[status(id)] || ''
 
 /* Flat index of every node so click handlers only need an id */
 const INDEX = {};
+const contentCache = new Map();
+const indexContentNode = (item, kind, grade, subject, key) => ({
+  title: kind === 'Subtopic' ? item.subtopic_title : item.topic_title,
+  exp: item.explanation,
+  contentText: item.content_text || '',
+  blocks: [],
+  learningCompetencies: [],
+  hasContent: !!item.content_available,
+  kind, grade, subject, key,
+});
 for (const [key, s] of Object.entries(SUBJECTS)) for (const g of s.grades || []) for (const c of g.chapters || []) for (const t of c.topics || []) {
-  INDEX[t.topic_id] = { title:t.topic_title, exp:t.explanation, kind:'Topic', grade:g.grade, subject:s.name, key };
-  for (const sub of t.subtopics || []) INDEX[sub.subtopic_id] = { title:sub.subtopic_title, exp:sub.explanation, kind:'Subtopic', grade:g.grade, subject:s.name, key };
+  INDEX[t.topic_id] = indexContentNode(t, 'Topic', g.grade, s.name, key);
+  for (const sub of t.subtopics || []) INDEX[sub.subtopic_id] = indexContentNode(sub, 'Subtopic', g.grade, s.name, key);
 }
 const idsOf = (key, grade) => Object.keys(INDEX).filter((i) => INDEX[i].key === key && (grade == null || INDEX[i].grade === grade));
 const count = (ids) => ({ total: ids.length, done: ids.filter((i) => status(i) === 'done').length });
@@ -272,10 +282,8 @@ function renderProfile() {
     ? hard.map((i) => `<li class="flex items-center justify-between gap-3 py-2 text-sm"><button data-goto="${esc(i)}" class="text-left hover:underline">${esc(INDEX[i].title)}</button><span class="shrink-0 rounded px-2 py-0.5 text-[10px] font-bold" style="background:${TIERS[INDEX[i].grade].f};color:${TIERS[INDEX[i].grade].k}">${esc(INDEX[i].subject)} · G${INDEX[i].grade}</span></li>`).join('')
     : '<li class="py-2 text-sm text-muted">Nothing marked challenging yet.</li>';
 
-  const profileAvatar = profile.avatarUrl ? `<img src="${esc(profile.avatarUrl)}" alt="Profile photo" class="h-16 w-16 rounded-full border-2 border-line object-cover">` : `<span class="grid h-16 w-16 place-items-center rounded-full bg-volt text-xl font-extrabold">${esc(firstName().slice(0,1).toUpperCase() || '?')}</span>`;
   $('view-profile').innerHTML = `
     <h1 class="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">Profile</h1>
-    <div class="mt-4 flex items-center gap-4 rounded-2xl border border-line bg-surface p-4">${profileAvatar}<div><p class="font-bold">${esc(profile.name || (ME && ME.name) || '')}</p><p class="text-sm text-muted">@${esc(profile.username || '')} · ${profile.visibility === 'private' ? 'Private' : 'Public'} profile</p><p class="mt-1 text-sm text-muted">${esc(profile.bio || 'Add a bio and profile photos in Socials.')}</p><a href="/socials#/profile" class="mt-2 inline-block text-sm font-bold text-green">Edit social profile →</a></div></div>
     <div class="mt-6 grid gap-6 lg:grid-cols-2">
       <section class="rounded-2xl border border-line bg-surface p-5" aria-labelledby="pInfo"><h2 id="pInfo" class="font-display text-xl font-extrabold">About you</h2>${identity}
         <p class="mt-4 text-xs text-muted">${esc((ME && ME.email) || '')}</p></section>
@@ -314,7 +322,7 @@ async function saveProfile() {
       const result = await r.json().catch(() => ({}));
       throw new Error(result.error || 'save_failed');
     }
-    profile = { ...profile, name, username, grade, school: school ? school.name : schoolChoice === '__missing__' ? '' : '', schoolId: school ? school.id : null, stream };
+    profile = { name, username, grade, school: school ? school.name : schoolChoice === '__missing__' ? '' : '', schoolId: school ? school.id : null, stream };
     profileSaved = true; editingProfile = false;
     renderProfile();
     $('saveNote').textContent = 'Saved';
@@ -328,7 +336,7 @@ async function saveProfile() {
   }
 }
 
-/* ---------- node modal ---------- */
+/* ---------- node modal and reconstructed content ---------- */
 let activeId = null;
 function toggleModal(id, on) {
   const el = $(id);
@@ -336,16 +344,85 @@ function toggleModal(id, on) {
   el.classList.toggle('flex', on);
   document.body.style.overflow = on ? 'hidden' : '';
 }
-function openNode(id) {
+function renderContentValue(value) {
+  if (value === null || value === undefined || value === '') return '';
+  if (Array.isArray(value)) return value.map(renderContentValue).join('');
+  if (typeof value === 'object') {
+    const text = value.text || value.content || value.label || value.name || '';
+    return text ? `<li>${esc(text)}</li>` : '';
+  }
+  return `<li>${esc(value)}</li>`;
+}
+function renderQuestion(item, index) {
+  if (typeof item === 'string') return `<li>${esc(item)}</li>`;
+  if (!item || typeof item !== 'object') return '';
+  const number = item.number ? `<span class="mr-1 font-bold">${esc(item.number)}.</span>` : '';
+  const text = item.text || item.prompt || item.content || '';
+  const options = Array.isArray(item.options) && item.options.length
+    ? `<ul class="mt-1 list-[lower-alpha] pl-5 text-sm">${item.options.map((option) => `<li>${esc(typeof option === 'string' ? option : option.text || option.label || '')}</li>`).join('')}</ul>` : '';
+  return `<li>${number}${esc(text || `Item ${index + 1}`)}${options}</li>`;
+}
+function renderContentBlock(block, index) {
+  if (!block || typeof block !== 'object') return '';
+  const type = String(block.type || 'content').replace(/[_-]+/g, ' ');
+  const label = block.label || block.term || block.caption || type;
+  const text = block.text || block.prompt || block.instructions || block.definition || block.content || '';
+  const sourceText = !text && Array.isArray(block.resolved_source_items)
+    ? block.resolved_source_items.map((item) => item && item.content).filter(Boolean).join(' ') : '';
+  const body = text || sourceText;
+  const questions = Array.isArray(block.questions) ? block.questions : (Array.isArray(block.items) ? block.items : []);
+  const table = Array.isArray(block.rows) ? `<div class="mt-3 overflow-x-auto"><table class="min-w-full border-collapse text-left text-xs"><thead>${Array.isArray(block.headers) && block.headers.length ? `<tr>${block.headers.map((cell) => `<th class="border border-line bg-bg px-2 py-2">${esc(cell)}</th>`).join('')}</tr>` : ''}</thead><tbody>${block.rows.map((row) => `<tr>${(Array.isArray(row) ? row : [row]).map((cell) => `<td class="border border-line px-2 py-2">${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+  const questionList = questions.length ? `<ol class="mt-2 list-decimal space-y-1 pl-5 text-sm">${questions.map(renderQuestion).join('')}</ol>` : '';
+  const assetNote = block.asset ? `<p class="mt-2 text-xs text-muted">Illustration reference: ${esc(block.asset.path || block.asset.name || 'image asset')}. The reconstructed archive did not include the image file.</p>` : '';
+  const extraItems = !questions.length && Array.isArray(block.list_items) && block.list_items.length
+    ? `<ul class="mt-2 list-disc space-y-1 pl-5 text-sm">${renderContentValue(block.list_items)}</ul>` : '';
+  if (!body && !table && !questionList && !assetNote && !extraItems) return '';
+  return `<section class="mb-3 rounded-xl border border-line bg-surface p-3">
+    <p class="text-[10px] font-extrabold uppercase tracking-widest text-cyan">${esc(label)}</p>
+    ${body ? `<p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-ink">${esc(body)}</p>` : ''}
+    ${questionList}${extraItems}${table}${assetNote}
+  </section>`;
+}
+function renderNodeContent(n) {
+  const blocks = Array.isArray(n.blocks) ? n.blocks : [];
+  const competencies = Array.isArray(n.learningCompetencies) ? n.learningCompetencies.filter(Boolean) : [];
+  const renderedBlocks = blocks.map(renderContentBlock).filter(Boolean).join('');
+  const outcomes = competencies.length ? `<section class="mb-3 rounded-xl border border-line bg-bg p-3"><p class="text-[10px] font-extrabold uppercase tracking-widest text-cyan">Learning outcomes</p><ul class="mt-2 list-disc space-y-1 pl-5 text-sm">${competencies.map((item) => `<li>${esc(item)}</li>`).join('')}</ul></section>` : '';
+  const summary = n.contentText || (!blocks.length ? n.exp : '');
+  const summaryHtml = summary ? `<p class="mb-3 whitespace-pre-wrap text-sm leading-relaxed text-ink">${esc(summary)}</p>` : '';
+  const content = summaryHtml + outcomes + renderedBlocks;
+  return content || '<p class="text-sm leading-relaxed text-muted">No reconstructed explanation is available for this item yet.</p>';
+}
+async function openNode(id) {
   const n = INDEX[id]; if (!n) return;
-  const t = TIERS[n.grade];
+  const t = TIERS[n.grade] || TIERS[9];
   activeId = id;
   $('nmBox').style.borderColor = t.c;
   Object.assign($('nmKind').style, { background: t.f, color: t.k });
   $('nmKind').textContent = `${n.kind} · Grade ${n.grade}`;
   $('nmTitle').textContent = n.title;
-  $('nmText').textContent = n.exp || 'No explanation available yet for this item.';
   toggleModal('nodeModal', true);
+
+  const cached = contentCache.get(id);
+  if (cached) {
+    $('nmText').innerHTML = renderNodeContent({ ...n, ...cached, blocks: cached.content_blocks || [], contentText: cached.content_text || '', learningCompetencies: cached.learning_competencies || [] });
+    return;
+  }
+  if (!n.hasContent) {
+    $('nmText').innerHTML = renderNodeContent(n);
+    return;
+  }
+  $('nmText').innerHTML = '<p class="text-sm text-muted">Loading lesson content…</p>';
+  try {
+    const response = await fetch(`/api/content/${encodeURIComponent(id)}`, { credentials: 'same-origin' });
+    if (!response.ok) throw new Error(`Content request failed (${response.status})`);
+    const content = await response.json();
+    contentCache.set(id, content);
+    if (activeId !== id || $('nodeModal').classList.contains('hidden')) return;
+    $('nmText').innerHTML = renderNodeContent({ ...n, ...content, blocks: content.content_blocks || [], contentText: content.content_text || '', learningCompetencies: content.learning_competencies || [] });
+  } catch (err) {
+    if (activeId === id) $('nmText').innerHTML = '<p class="text-sm text-muted">Could not load this lesson content. Check your connection and try opening the topic again.</p>';
+  }
 }
 function setStatus(id, value) {
   if (value) progress[id] = value; else delete progress[id];

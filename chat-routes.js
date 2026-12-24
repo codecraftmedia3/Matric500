@@ -69,16 +69,6 @@ user.delete('/posts/:id/comments/:commentId', handle(async (req, res) => {
 }));
 
 user.get('/leaderboard', handle(async (req, res) => res.json({ leagues: await chat.leaderboard() })));
-user.get('/my-league/leaderboard', handle(async (req,res)=>{
-  const {rows}=await query(`SELECT c.name AS "leagueName",u.user_id AS id,u.name,u.username,u.avatar_url AS "avatarUrl",
-    (SELECT count(*)::int FROM jsonb_each_text(u.user_progress) p WHERE p.value='done') AS "roadmapProgress",
-    rank() OVER (ORDER BY (SELECT count(*) FROM jsonb_each_text(u.user_progress) p WHERE p.value='done') DESC) AS rank
-    FROM users me JOIN conversations c ON c.kind='league' AND c.school_id=me.school_id AND c.grade=me.grade
-    JOIN users u ON u.school_id=c.school_id AND u.grade=c.grade AND u.role='student' AND u.account_status='active'
-    WHERE me.user_id=$1 AND me.school_id IS NOT NULL AND me.grade IS NOT NULL
-    ORDER BY "roadmapProgress" DESC,u.name ASC LIMIT 100`,[req.user.user_id]);
-  res.json({leagueName:rows[0]?.leagueName||null,students:rows.map(r=>({...r,roadmapProgress:Number(r.roadmapProgress)}))});
-}));
 user.use(requireNotTeacher);
 
 user.get('/conversations', handle(async (req, res) => res.json({ conversations: await chat.listConversations(req.user.user_id) })));
@@ -130,12 +120,7 @@ user.post('/blocks/:userId', handle(async (req, res) => {
   if (targetId === req.user.user_id) return res.status(400).json({ error: 'bad_request' });
   const { rows } = await query('SELECT user_id FROM users WHERE user_id=$1 AND account_status=\'active\'', [targetId]);
   if (!rows[0]) return res.status(404).json({ error: 'not_found' });
-  await transaction(async (client) => {
-    await client.query('INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [req.user.user_id, targetId]);
-    await client.query(`DELETE FROM social_follows WHERE (follower_id=$1 AND followed_id=$2) OR (follower_id=$2 AND followed_id=$1)`, [req.user.user_id, targetId]);
-    await client.query(`UPDATE social_friend_requests SET status='removed',updated_at=now() WHERE status IN ('pending','accepted') AND LEAST(requester_id,recipient_id)=LEAST($1::uuid,$2::uuid) AND GREATEST(requester_id,recipient_id)=GREATEST($1::uuid,$2::uuid)`, [req.user.user_id, targetId]);
-    await client.query(`DELETE FROM social_close_friends WHERE (owner_id=$1 AND friend_id=$2) OR (owner_id=$2 AND friend_id=$1)`, [req.user.user_id, targetId]);
-  });
+  await query('INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2) ON CONFLICT DO NOTHING', [req.user.user_id, targetId]);
   res.json({ ok: true });
 }));
 user.delete('/blocks/:userId', handle(async (req, res) => {

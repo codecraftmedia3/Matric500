@@ -15,10 +15,22 @@
   <header class="site-header">
     <a class="brand" href="/" aria-label="Matric500 home"><span class="brand-mark" aria-hidden="true">M</span><span>Matric500 <small>Socials</small></span></a>
     <div class="header-actions">
-      <a class="back-link" href="/">Study roadmap</a>
-      <a id="socialAdminLink" class="back-link hidden" href="/admin">Admin</a>
-      <span id="socialUserName" class="user-chip"></span>
-      <button id="socialSignOut" class="button button-outline" type="button">Sign out</button>
+      <div class="profile-menu">
+        <button id="profileMenuButton" class="profile-menu-trigger" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="profileDropdown">
+          <span id="profileAvatar" class="profile-avatar" aria-hidden="true">?</span>
+          <span class="profile-menu-caret" aria-hidden="true">⌄</span>
+          <span class="sr-only">Open account menu</span>
+        </button>
+        <div id="profileDropdown" class="profile-dropdown hidden" role="menu">
+          <div class="profile-dropdown-summary">
+            <span id="profileDropdownAvatar" class="profile-avatar profile-avatar-large" aria-hidden="true">?</span>
+            <span class="profile-dropdown-copy"><strong id="profileDropdownName">Your account</strong><small id="profileDropdownUsername">@username</small></span>
+          </div>
+          <a href="/#/profile" role="menuitem" class="profile-dropdown-item">Account settings</a>
+          <a id="socialAdminLink" class="profile-dropdown-item hidden" href="/admin" role="menuitem">Admin panel</a>
+          <button id="socialSignOut" class="profile-dropdown-item profile-signout" type="button" role="menuitem">Sign out</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -30,10 +42,9 @@
         <button type="button" data-section="chats"><span aria-hidden="true">◌</span> Chats <b id="navUnread" class="badge hidden"></b></button>
         <button type="button" data-section="discover"><span aria-hidden="true">⌕</span> Discover</button>
         <button type="button" data-section="leagues"><span aria-hidden="true">♧</span> Leagues</button>
-        <button type="button" data-section="profile"><span aria-hidden="true">◉</span> Profile</button>
         <button type="button" data-section="settings"><span aria-hidden="true">⚙</span> Settings</button>
       </nav>
-      <div class="side-note"><strong>Study together.</strong><span>Find classmates, share resources and keep each other moving.</span></div>
+      <div class="side-note"><strong>Keep it kind</strong><span>Respect others. Report or block behaviour that crosses a line.</span></div>
     </aside>
 
     <main id="socialMain" class="main-panel" tabindex="-1">
@@ -53,7 +64,7 @@
         <div class="section-heading"><div><p class="eyebrow">MESSAGES</p><h1 id="chatsTitle">Chats</h1><p>Talk one-to-one or study with a group.</p></div><button type="button" class="button button-primary" data-open-create>New group</button></div>
         <div class="chat-workspace">
           <section class="conversation-list-panel" aria-label="Your conversations">
-            <div class="chat-list-tools"><div class="chat-type-tabs" role="group" aria-label="Filter chat type"><button type="button" data-chat-filter="all" aria-pressed="true">All</button><button type="button" data-chat-filter="dm" aria-pressed="false">Private</button><button type="button" data-chat-filter="group" aria-pressed="false">Groups</button></div><label class="search-field"><span class="sr-only">Filter conversations</span><input id="conversationFilter" type="search" placeholder="Find a conversation"></label></div>
+            <label class="search-field"><span class="sr-only">Filter conversations</span><input id="conversationFilter" type="search" placeholder="Find a conversation"></label>
             <div id="conversationList" class="conversation-list"><p class="muted-copy">Loading chats…</p></div>
           </section>
           <section id="activeChat" class="active-chat" aria-label="Conversation">
@@ -61,7 +72,7 @@
             <div id="chatContent" class="chat-content hidden">
               <div class="chat-heading">
                 <button id="chatBack" class="icon-button mobile-only" type="button" aria-label="Back to chats">←</button>
-                <span id="activeChatAvatar" class="avatar chat-heading-avatar" aria-hidden="true"></span><div class="chat-title"><h2 id="activeChatTitle"></h2><span id="activeChatSubtitle"></span></div>
+                <div class="chat-title"><h2 id="activeChatTitle"></h2><span id="activeChatSubtitle"></span></div>
                 <button id="chatInfo" class="button button-outline" type="button">Details</button>
               </div>
               <div id="typingNotice" class="typing-notice" aria-live="polite"></div>
@@ -79,10 +90,24 @@
       </section>
 
       <section id="discoverSection" class="social-section hidden" aria-labelledby="discoverTitle">
-        <div class="section-heading"><div><p class="eyebrow">MEET AND LEARN</p><h1 id="discoverTitle">Discover</h1><p>Search students, public groups and official posts.</p></div><button id="openCreateGroup" type="button" class="button button-primary">Create group</button></div>
-        <div id="discoverHighlights" class="discover-highlights" aria-live="polite"><div class="card muted-copy">Loading study communities…</div></div>
-        <form id="searchForm" class="search-form"><label for="discoverQuery">Search Socials</label><div class="search-row"><input id="discoverQuery" type="search" minlength="2" placeholder="Name, group or topic"><button class="button button-primary">Search</button></div><label class="filter-label" for="subjectFilter">Study subject</label><select id="subjectFilter"><option value="">All subjects</option></select></form>
-        <div id="searchResults" class="stack"><div class="card muted-copy">Search for a student, public group, or official post.</div></div>
+        <div class="section-heading"><div><p class="eyebrow">MEET AND LEARN</p><h1 id="discoverTitle">Discover</h1><p>Find classmates, study groups and active leagues.</p></div><button id="openCreateGroup" type="button" class="button button-primary">Create group</button></div>
+        <div class="discover-toolbar">
+          <form id="searchForm" class="search-form">
+            <label class="sr-only" for="discoverQuery">Search Socials</label>
+            <div class="search-row"><input id="discoverQuery" type="search" minlength="2" placeholder="Search @username, person or group"><button class="button button-primary" type="submit">Search</button></div>
+            <div class="discover-search-options"><label class="filter-label" for="subjectFilter">Subject</label><select id="subjectFilter"><option value="">All subjects</option></select></div>
+          </form>
+          <button id="joinLeagueButton" type="button" class="button button-outline">Join league</button>
+        </div>
+        <div id="discoverHighlights" class="discover-highlights" aria-live="polite">
+          <div class="discover-categories" role="tablist" aria-label="Discovery categories">
+            <button type="button" data-discover-category="popular" role="tab" aria-selected="true">Popular</button>
+            <button type="button" data-discover-category="trending" role="tab" aria-selected="false">Trending</button>
+            <button type="button" data-discover-category="league" role="tab" aria-selected="false">League</button>
+          </div>
+          <div id="discoverCategoryContent" role="tabpanel"><div class="card muted-copy">Loading study communities…</div></div>
+        </div>
+        <div id="searchResults" class="stack"><div class="card muted-copy">Search by a student's @username, name, public group or official post.</div></div>
         <div class="card join-card"><div><h2>Join with an invite code</h2><p>Enter the code shared by a private group member.</p></div><form id="joinForm" class="inline-form"><label class="sr-only" for="inviteCode">Invite code</label><input id="inviteCode" maxlength="40" required placeholder="Invite code"><button class="button button-outline">Join</button></form></div>
       </section>
 
@@ -90,13 +115,6 @@
         <div class="section-heading"><div><p class="eyebrow">SCHOOL COMMUNITY</p><h1 id="leaguesTitle">Leagues</h1><p>Your league is matched automatically by school and grade.</p></div></div>
         <div id="myLeague" class="card"><p class="muted-copy">Loading your league…</p></div>
         <div class="card"><div class="card-heading"><div><p class="eyebrow">ROADMAP PROGRESS</p><h2>League leaderboard</h2></div><span class="subtle">Average completed topics · leagues of 3+</span></div><div id="leagueLeaderboard" class="leaderboard"><p class="muted-copy">Loading leaderboard…</p></div></div>
-      </section>
-
-      <section id="profileSection" class="social-section hidden" aria-labelledby="profileTitle">
-        <div class="section-heading"><div><p class="eyebrow">YOUR MATRIC500 IDENTITY</p><h1 id="profileTitle">Profile</h1><p>Manage your public identity and relationship requests.</p></div></div>
-        <div id="profileCard" class="card profile-card"><p class="muted-copy">Loading profile…</p></div>
-        <div class="profile-columns"><section class="card"><h2>Follow requests</h2><div id="followRequests" class="stack compact"><p class="muted-copy">Loading…</p></div></section><section class="card"><h2>Friend requests</h2><div id="friendRequests" class="stack compact"><p class="muted-copy">Loading…</p></div></section></div>
-        <section class="card"><h2>Close Friends</h2><p class="muted-copy">A private list you curate from your accepted friends. It does not change anyone’s access.</p><div id="closeFriendsList" class="stack compact"><p class="muted-copy">Loading…</p></div></section>
       </section>
 
       <section id="settingsSection" class="social-section hidden" aria-labelledby="settingsTitle">
@@ -113,8 +131,7 @@
     </main>
 
     <aside id="socialAside" class="right-panel" aria-label="Socials details">
-      <div class="card aside-card"><p class="eyebrow">GOOD TO KNOW</p><h2>Keep it kind</h2><p>Use report and block when a conversation does not feel right. Admins can review reports and remove harmful content.</p></div>
-      <div class="card aside-card"><p class="eyebrow">QUICK LINKS</p><a href="#discover" data-goto-section="discover">Find a study group →</a><a href="#leagues" data-goto-section="leagues">View league standings →</a></div>
+      <div class="card aside-card"><p class="eyebrow">QUICK LINKS</p><a href="#discover" data-goto-section="discover">Find a study group</a><a href="#leagues" data-goto-section="leagues">View league standings</a></div>
     </aside>
   </div>
 
@@ -123,8 +140,17 @@
     <button type="button" data-section="chats"><span aria-hidden="true">◌</span>Chats<b id="mobileUnread" class="badge hidden"></b></button>
     <button type="button" data-section="discover"><span aria-hidden="true">⌕</span>Discover</button>
     <button type="button" data-section="leagues"><span aria-hidden="true">♧</span>Leagues</button>
-    <button type="button" data-section="profile"><span aria-hidden="true">◉</span>Profile</button><button type="button" data-section="settings"><span aria-hidden="true">⚙</span>Settings</button>
+    <button type="button" data-section="settings"><span aria-hidden="true">⚙</span>Settings</button>
   </nav>
+
+  <dialog id="chatKindDialog" class="modal safety-dialog" aria-labelledby="chatKindTitle">
+    <div class="modal-card safety-card">
+      <p class="eyebrow">COMMUNITY GUIDELINES</p>
+      <h2 id="chatKindTitle">Keep it kind</h2>
+      <p>Be respectful. Do not share private information, harass others or post harmful content. Use Report or Block when a conversation feels unsafe. Reported content may be reviewed by moderators.</p>
+      <button id="acceptChatGuidelines" type="button" class="button button-primary">I accept</button>
+    </div>
+  </dialog>
 
   <dialog id="groupDialog" class="modal">
     <form id="groupForm" method="dialog" class="modal-card">
@@ -155,6 +181,11 @@
     </div>
   </dialog>
 
+  <a id="studyReminder" class="study-reminder" href="/" aria-label="Return to the study roadmap">
+    <span class="study-reminder-icon" aria-hidden="true">✦</span>
+    <span><strong id="studyReminderTitle">Study break</strong><small id="studyReminderTimer">05:00 until reminder</small></span>
+    <span class="study-reminder-action">Back to study</span>
+  </a>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

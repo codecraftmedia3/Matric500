@@ -41,22 +41,45 @@ function initGoogle() {
   $('gsiMsg').textContent = '';
   google.accounts.id.initialize({
     client_id: cfg.googleClientId,
-    callback: async ({ credential }) => {
+    callback: async ({ credential } = {}) => {
+      if (typeof credential !== 'string' || credential.length < 100) {
+        $('gsiMsg').textContent = 'Google did not return a sign-in credential. Check the authorised origin and Referrer-Policy settings, then refresh.';
+        console.warn('[Google sign-in] No usable credential was returned by Google.');
+        return;
+      }
       $('gsiMsg').textContent = 'Signing you in…';
       try {
         const role = document.querySelector('input[name="accountRole"]:checked')?.value || 'student';
         const r = await fetch('/api/auth/google', { method: 'POST', credentials: 'same-origin', headers: API_HEADERS, body: JSON.stringify({ credential, role }) });
         if (r.ok) {
           const nextCfg = await loadConfig();
-          if (nextCfg && needsProfile(nextCfg.user)) {
+          if (!nextCfg || !nextCfg.user) {
+            $('gsiMsg').textContent = 'Google verified your account, but the profile could not be loaded. Please refresh and try again.';
+            return;
+          }
+          if (needsProfile(nextCfg.user)) {
             populateProfile(nextCfg.user);
             showStep(2);
+            $('gsiMsg').textContent = '';
             return;
           }
           location.replace('/');
           return;
         }
-        $('gsiMsg').textContent = r.status === 403 ? 'This account has been suspended.' : 'Google sign-in failed. Please try again.';
+        const failure = await r.json().catch(() => ({}));
+        // Safe diagnostic only: never log the Google ID token or user details.
+        console.warn('[Google sign-in] Backend rejected the credential:', r.status, failure.error || 'unknown_error');
+        const messages = {
+          google_not_configured: 'Google sign-in is not configured on the server. Add GOOGLE_CLIENT_ID.',
+          database_unavailable: 'The account database is unavailable. The site administrator needs to check the database connection and schema migration.',
+          invalid_google_token: 'Google returned a credential, but the server could not verify it. Check that GOOGLE_CLIENT_ID matches the Web client ID, then inspect the server log.',
+          email_not_verified: 'This Google account does not have a verified email address.',
+          email_in_use: 'This email is already linked to another account. Contact support to recover it.',
+          account_setup_failed: 'Your account could not be created. Please try again.',
+          account_banned: 'This account has been suspended.',
+          bad_request: 'The sign-in request was incomplete. Refresh the page and try again.',
+        };
+        $('gsiMsg').textContent = messages[failure.error] || (r.status === 403 ? 'This account has been suspended.' : 'Google sign-in failed. Please try again.');
       } catch {
         $('gsiMsg').textContent = 'Cannot reach the server. Please try again.';
       }
@@ -165,7 +188,11 @@ $('adminForm').addEventListener('submit', async (e) => {
   try {
     const r = await fetch('/api/auth/admin-login', { method: 'POST', credentials: 'same-origin', headers: API_HEADERS, body: JSON.stringify({ email: $('adminEmail').value, password: $('adminPass').value }) });
     if (r.ok) return (location.href = '/admin');
-    $('adminErr').textContent = r.status === 401 ? 'Wrong email or password.' : r.status === 503 ? 'Admin login is not configured on the server.' : 'Sign-in failed. Is the database connected?';
+    const failure = await r.json().catch(() => ({}));
+    $('adminErr').textContent = failure.error === 'database_unavailable' ? 'The account database is unavailable. The site administrator needs to check the database connection and schema migration.'
+      : failure.error === 'account_banned' ? 'This account has been suspended.'
+      : failure.error === 'admin_login_not_configured' ? 'Admin login is not configured on the server.'
+      : r.status === 401 ? 'Wrong email or password.' : 'Sign-in failed. Please check the server configuration.';
   } catch {
     $('adminErr').textContent = 'Cannot reach the server.';
   }

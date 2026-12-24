@@ -18,22 +18,41 @@ function buildConfig() {
 
 /** Connects with retries. Never logs the connection string or password. */
 async function connectDb(retries = 5, delayMs = 2000) {
-  let cfg; try { cfg = buildConfig(); } catch (e) { throw e; }
+  const cfg = buildConfig();
   pool = new Pool(cfg);
   pool.on('error', (err) => console.error('[db] idle client error:', err.code || err.message));
+
+  let connected = false;
   for (let i = 1; i <= retries; i++) {
     try {
       await pool.query('SELECT 1');
+      connected = true;
       console.log('[db] connected');
-      try { await pool.query(require('fs').readFileSync(require('path').join(__dirname, 'schema.sql'), 'utf8')); console.log('[db] schema ready'); }
-      catch (e) { console.error('[db] schema setup failed:', e.message); }
-      return pool;
+      break;
     } catch (err) {
-      console.error(`[db] attempt ${i}/${retries} failed: ${err.code || err.message}`);
-      if (i === retries) throw new Error('Database unreachable. Check DATABASE_URL / PG* settings and that PostgreSQL is running.');
-      await new Promise((r) => setTimeout(r, delayMs * i));
+      console.error(`[db] connection attempt ${i}/${retries} failed: ${err.code || err.message}`);
+      if (i === retries) {
+        await pool.end().catch(() => {});
+        pool = null;
+        throw new Error('Database unreachable. Check DATABASE_URL / PG* settings and that PostgreSQL is running.');
+      }
+      await new Promise((resolve) => setTimeout(resolve, delayMs * i));
     }
   }
+
+  if (!connected) throw new Error('Database connection could not be established.');
+  try {
+    const schemaPath = require('path').join(__dirname, 'schema.sql');
+    const schema = require('fs').readFileSync(schemaPath, 'utf8');
+    await pool.query(schema);
+    console.log('[db] schema ready');
+  } catch (err) {
+    console.error('[db] schema setup failed:', err.code || err.message);
+    await pool.end().catch(() => {});
+    pool = null;
+    throw Object.assign(new Error(`Database schema setup failed: ${err.code || err.message}`), { code: 'SCHEMA_SETUP_FAILED' });
+  }
+  return pool;
 }
 const query = (text, params) => (pool ? pool.query(text, params) : Promise.reject(Object.assign(new Error('database not connected'), { code: 'NO_DB' })));
 const close = () => pool && pool.end();

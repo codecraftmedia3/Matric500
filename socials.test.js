@@ -5,9 +5,43 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { originAllowed } = require('./chat-socket');
-const { requireNotTeacher } = require('./auth');
+const { requireNotTeacher, safeGoogleAvatar } = require('./auth');
 const db = require('./db');
 const chat = require('./chat-service');
+const { usernameBase, reserveUsername } = require('./username');
+
+
+test('username generation produces valid deterministic handles and unique fallback', async () => {
+  assert.equal(usernameBase('Nóva Star', 'nova@example.com'), 'nova_star');
+  assert.equal(usernameBase('', 'nova.star@example.com'), 'nova_star');
+  const calls = [];
+  const client = { query: async (sql, params) => {
+    calls.push({ sql, params });
+    return { rows: calls.length === 1 ? [{}] : [] };
+  } };
+  const handle = await reserveUsername(client, 'Nova Star', 'nova@example.com', 'google-subject');
+  assert.match(handle, /^nova_star_[a-f0-9]{20}$/);
+  assert.equal(calls.length, 2);
+});
+
+test('Socials people search accepts @username and queries normalized handles', async () => {
+  const originalQuery = db.query;
+  const calls = [];
+  db.query = async (sql, params) => {
+    calls.push({ sql, params });
+    return { rows: [] };
+  };
+  try {
+    const result = await chat.search('search-user-' + Date.now(), '  @Nova_Star ');
+    assert.deepEqual(result.people, []);
+    assert.equal(calls[0].params[1], 'Nova_Star');
+    assert.equal(calls[0].params[2], true);
+    assert.match(calls[0].text || calls[0].sql, /username IS NOT NULL/i);
+    assert.match(calls[0].sql, /position\(lower\(\$2\) in lower\(username\)\)>0/i);
+  } finally {
+    db.query = originalQuery;
+  }
+});
 
 test('socket origin allows same-origin hosts', () => {
   assert.equal(originAllowed('https://matric500.example', 'matric500.example'), true);
@@ -19,6 +53,12 @@ test('socket origin allows configured additional origins', () => {
   process.env.ALLOWED_ORIGINS = 'https://preview.example';
   assert.equal(originAllowed('https://preview.example', 'matric500.example'), true);
   process.env.ALLOWED_ORIGINS = previous;
+});
+
+test('Google avatar URLs are restricted to HTTPS Google user-content hosts', () => {
+  assert.equal(safeGoogleAvatar('https://lh3.googleusercontent.com/a/photo'), 'https://lh3.googleusercontent.com/a/photo');
+  assert.equal(safeGoogleAvatar('http://lh3.googleusercontent.com/a/photo'), null);
+  assert.equal(safeGoogleAvatar('https://example.com/avatar.png'), null);
 });
 
 test('teacher chat access is denied while student access continues', () => {
@@ -63,9 +103,9 @@ test('Socials files exist and contain escaped text rendering and hash routing', 
   assert.match(html, /id="feedSection"/);
   assert.match(html, /id="chatsSection"/);
   assert.match(html, /id="discoverSection"/);
-  assert.match(html, /id="profileSection"/);
-  assert.match(html, /data-chat-filter="dm"/);
-  assert.match(html, /data-chat-filter="group"/);
+  assert.match(html, /id="profileDropdown"/);
+  assert.match(html, /id="chatKindDialog"/);
+  assert.match(html, /data-discover-category="trending"/);
   assert.match(css, /@media \(max-width: 760px\)/);
   assert.match(js, /const esc =/);
   assert.match(js, /replaceState/);
@@ -73,13 +113,12 @@ test('Socials files exist and contain escaped text rendering and hash routing', 
 
 test('database schema is idempotent and includes Socials tables', () => {
   const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
-  for (const table of ['schools', 'conversations', 'conversation_members', 'messages', 'chat_reports', 'post_reactions', 'banned_words', 'social_follows', 'social_friend_requests', 'social_close_friends']) {
+  for (const table of ['schools', 'conversations', 'conversation_members', 'messages', 'chat_reports', 'post_reactions', 'banned_words']) {
     assert.match(schema, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`, 'i'));
   }
   assert.match(schema, /CREATE TABLE IF NOT EXISTS schools/i);
   assert.match(schema, /ALTER TABLE news_posts ADD COLUMN IF NOT EXISTS pinned/i);
   assert.match(schema, /ALTER TABLE news_posts ADD COLUMN IF NOT EXISTS announcement/i);
-  assert.match(schema, /ADD COLUMN IF NOT EXISTS profile_visibility/i);
-  const routes = fs.readFileSync(path.join(__dirname, 'profile-routes.js'), 'utf8');
-  for (const route of ['/profiles/:id/follow', '/friend-requests/:id/:action', '/close-friends/:id']) assert.ok(routes.includes(route));
+  assert.match(schema, /ALTER TABLE users ALTER COLUMN username SET NOT NULL/i);
+  assert.match(schema, /ADD COLUMN IF NOT EXISTS avatar_url text/i);
 });

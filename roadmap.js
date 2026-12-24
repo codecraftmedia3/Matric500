@@ -44,6 +44,20 @@ for (const fileName of FILES) {
 
 const data = { subjects };
 
+// Reconstructed lesson bodies are kept separately so the initial roadmap response
+// remains small. The client fetches a node's content only when the user opens it.
+const CONTENT_PATH = path.join(__dirname, 'roadmap-content.json');
+let CONTENT_BY_ID = {};
+if (fs.existsSync(CONTENT_PATH)) {
+  try {
+    CONTENT_BY_ID = JSON.parse(fs.readFileSync(CONTENT_PATH, 'utf8'));
+  } catch (err) {
+    throw new Error(`[roadmap] Could not parse roadmap-content.json: ${err.message}`);
+  }
+} else {
+  console.warn('[roadmap] roadmap-content.json not found; reconstructed content is unavailable');
+}
+
 const INDEX = {};
 const GROUPS = {};
 for (const [key, s] of Object.entries(data.subjects)) {
@@ -51,10 +65,14 @@ for (const [key, s] of Object.entries(data.subjects)) {
     for (const c of g.chapters || []) {
       for (const t of c.topics || []) {
         const group = `${s.name} · G${g.grade}`;
-        INDEX[t.topic_id] = { subject: key, grade: g.grade, title: t.topic_title, group, key };
+        const topicContent = CONTENT_BY_ID[t.topic_id] || {};
+        const topicBlocks = Array.isArray(topicContent.content_blocks) ? topicContent.content_blocks.length : 0;
+        INDEX[t.topic_id] = { subject: key, grade: g.grade, title: t.topic_title, group, key, has_content: !!t.content_available && !!CONTENT_BY_ID[t.topic_id], content_block_count: topicBlocks };
         GROUPS[group] = (GROUPS[group] || 0) + 1;
         for (const sub of t.subtopics || []) {
-          INDEX[sub.subtopic_id] = { subject: key, grade: g.grade, title: sub.subtopic_title, group, key };
+          const subContent = CONTENT_BY_ID[sub.subtopic_id] || {};
+          const subBlocks = Array.isArray(subContent.content_blocks) ? subContent.content_blocks.length : 0;
+          INDEX[sub.subtopic_id] = { subject: key, grade: g.grade, title: sub.subtopic_title, group, key, has_content: !!sub.content_available && !!CONTENT_BY_ID[sub.subtopic_id], content_block_count: subBlocks };
           GROUPS[group]++;
         }
       }
@@ -62,6 +80,10 @@ for (const [key, s] of Object.entries(data.subjects)) {
   }
 }
 const TOTAL_NODES = Object.keys(INDEX).length;
+const CONTENT_NODES = Object.values(INDEX).filter((node) => node.has_content).length;
+const CONTENT_BLOCKS = Object.values(CONTENT_BY_ID).reduce((total, item) => total + ((item && item.content_blocks) || []).length, 0);
+const unknownContentIds = Object.keys(CONTENT_BY_ID).filter((id) => !INDEX[id]);
+if (unknownContentIds.length) console.warn(`[roadmap] ${unknownContentIds.length} content IDs do not match a roadmap node`);
 
 const myStream = (u) => (u && u.stream) || null;
 const visibleSubjects = (u) => u && u.role === 'admin'
@@ -85,7 +107,12 @@ const visibleRoadmap = (u) => {
   for (const [key, s] of Object.entries(visibleSubjects(u))) {
     subjectsMap[key] = {
       ...s,
-      grades: (s.grades || []).map((g) => ({ ...g, chapter_count: (g.chapters || []).length })),
+      grades: (s.grades || []).map((g) => ({
+        ...g,
+        chapter_count: (g.chapters || []).length,
+        topic_count: (g.chapters || []).reduce((n, c) => n + (c.topics || []).reduce((m, t) => m + 1 + (t.subtopics || []).length, 0), 0),
+        content_topic_count: (g.chapters || []).reduce((n, c) => n + (c.topics || []).reduce((m, t) => m + (t.content_available ? 1 : 0) + (t.subtopics || []).filter(x => x.content_available).length, 0), 0),
+      })),
       stream: s.stream || 'natural',
     };
   }
@@ -101,7 +128,8 @@ const publicUser = (u) =>
     premium: true,
     progress: u.user_progress || {},
     username: u.username,
-    profile: { name: u.name, grade: u.grade, school: u.school, schoolId: u.school_id, stream: u.stream, bio: u.bio || '', avatarUrl: u.avatar_url || null, coverUrl: u.cover_url || null, visibility: u.profile_visibility || 'public' },
+    avatarUrl: u.avatar_url || null,
+    profile: { name: u.name, grade: u.grade, school: u.school, schoolId: u.school_id, stream: u.stream },
     profileComplete: !!(u.name && u.username && u.grade && u.school && u.stream),
   };
 
@@ -137,6 +165,21 @@ router.get('/roadmap', requireAuth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+router.get('/content/:id', requireAuth, async (req, res, next) => {
+  try {
+    if (req.user.role !== 'admin' && !await profileIsComplete(req.user)) {
+      return res.status(403).json({ error: 'profile_incomplete' });
+    }
+    const node = INDEX[req.params.id];
+    if (!node || !node.has_content || !visibleKeys(req.user).has(node.key)) {
+      return res.status(404).json({ error: 'not_found' });
+    }
+    const content = CONTENT_BY_ID[req.params.id];
+    if (!content) return res.status(404).json({ error: 'content_not_found' });
+    res.json(content);
+  } catch (err) { next(err); }
+});
+
 router.put('/profile', requireAuth, async (req, res, next) => {
   try {
     const { name, username: rawUsername, grade, schoolId, schoolName, school, stream } = req.body || {};
@@ -157,7 +200,8 @@ router.put('/profile', requireAuth, async (req, res, next) => {
     const { rows } = await transaction(async (client) => {
       if (username) {
         const { rows: currentRows } = await client.query(
-          `SELECT username,username_changed_at > now() - interval '30 days' AS username_change_locked
+          `SELECT username,username_change_count,
+                      (username_change_count > 0 AND username_changed_at > now() - interval '30 days') AS username_change_locked
              FROM users WHERE user_id=$1 FOR UPDATE`,
           [req.user.user_id]
         );
@@ -194,6 +238,7 @@ router.put('/profile', requireAuth, async (req, res, next) => {
         `UPDATE users SET name=$2, grade=$3, school=$4, school_id=$5, stream=$6,
                           username=coalesce($7,username),
                           username_changed_at=CASE WHEN $7 IS NOT NULL AND username IS DISTINCT FROM $7 THEN now() ELSE username_changed_at END,
+                          username_change_count=CASE WHEN $7 IS NOT NULL AND username IS DISTINCT FROM $7 THEN username_change_count + 1 ELSE username_change_count END,
                           updated_at=now()
           WHERE user_id=$1 RETURNING name,grade,school,school_id,stream,username`,
         [req.user.user_id, n, g, schoolNameValue, school && school.school_id, stream || null, username || null]
@@ -226,4 +271,4 @@ router.put('/progress', requireAuth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-module.exports = { router, entitlements, guardGrade, INDEX, GROUPS, TOTAL_NODES, visibleSubjects, visibleIds, visibleRoadmap, myStream, publicUser };
+module.exports = { router, entitlements, guardGrade, INDEX, GROUPS, TOTAL_NODES, CONTENT_NODES, CONTENT_BLOCKS, CONTENT_BY_ID, visibleSubjects, visibleIds, visibleRoadmap, myStream, publicUser };

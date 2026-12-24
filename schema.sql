@@ -62,13 +62,27 @@ CREATE TABLE IF NOT EXISTS schools (
 );
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username_changed_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username_change_count integer NOT NULL DEFAULT 0 CHECK (username_change_count >= 0);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS school_id uuid REFERENCES schools(school_id) ON DELETE SET NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS dm_policy text NOT NULL DEFAULT 'everyone' CHECK (dm_policy IN ('everyone','shared'));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_until timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS mute_reason text;
-ALTER TABLE users ALTER COLUMN username DROP NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_idx ON users (lower(username)) WHERE username IS NOT NULL;
+-- Normalize blank legacy handles before generating stable usernames.
+UPDATE users SET username = NULL WHERE username IS NOT NULL AND btrim(username) = '';
+-- Backfill legacy accounts so existing users are searchable by a stable handle.
+-- The stable UUID suffix prevents collisions between users with the same email name.
+UPDATE users
+   SET username = left(
+     coalesce(
+       nullif(trim(both '_' from regexp_replace(lower(split_part(coalesce(nullif(email, ''), name), '@', 1)), '[^a-z0-9]+', '_', 'g')), ''),
+       'student'
+     ), 9
+   ) || '_' || substr(replace(user_id::text, '-', ''), 1, 20)
+ WHERE username IS NULL;
+ALTER TABLE users ALTER COLUMN username SET NOT NULL;
 CREATE INDEX IF NOT EXISTS users_school_grade_idx ON users (school_id, grade);
 
 UPDATE users u SET school_id = s.school_id
@@ -204,45 +218,4 @@ CREATE TABLE IF NOT EXISTS moderation_audit (
   action text NOT NULL,
   detail text,
   created_at timestamptz NOT NULL DEFAULT now()
-);
-
--- Social profile and relationship foundations (idempotent startup schema extension).
-ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text NOT NULL DEFAULT '' CHECK (char_length(bio) <= 300);
-ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url text;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS cover_url text;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_visibility text NOT NULL DEFAULT 'public' CHECK (profile_visibility IN ('public','private'));
-
-CREATE TABLE IF NOT EXISTS social_follows (
-  follower_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-  followed_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-  status text NOT NULL CHECK (status IN ('pending','accepted')),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (follower_id, followed_id),
-  CHECK (follower_id <> followed_id)
-);
-CREATE INDEX IF NOT EXISTS social_follows_followed_idx ON social_follows(followed_id, status, created_at DESC);
-CREATE INDEX IF NOT EXISTS social_follows_follower_idx ON social_follows(follower_id, status, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS social_friend_requests (
-  request_id bigserial PRIMARY KEY,
-  requester_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-  recipient_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-  status text NOT NULL CHECK (status IN ('pending','accepted','declined','cancelled','removed')),
-  created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (requester_id <> recipient_id)
-);
-CREATE UNIQUE INDEX IF NOT EXISTS social_friend_requests_pending_pair_idx
-  ON social_friend_requests(LEAST(requester_id, recipient_id), GREATEST(requester_id, recipient_id)) WHERE status='pending';
-CREATE UNIQUE INDEX IF NOT EXISTS social_friendships_pair_idx
-  ON social_friend_requests(LEAST(requester_id, recipient_id), GREATEST(requester_id, recipient_id)) WHERE status='accepted';
-CREATE INDEX IF NOT EXISTS social_friend_requests_recipient_idx ON social_friend_requests(recipient_id, status, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS social_close_friends (
-  owner_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-  friend_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY(owner_id, friend_id),
-  CHECK(owner_id <> friend_id)
 );

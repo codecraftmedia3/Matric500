@@ -3,7 +3,8 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const { OAuth2Client } = require('google-auth-library');
 const crypto = require('crypto');
-const { query } = require('./db');
+const { query, transaction } = require('./db');
+const { reserveUsername } = require('./username');
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   process.env.JWT_SECRET = crypto.randomBytes(48).toString('hex');
@@ -16,6 +17,13 @@ const adminEmails = new Set((process.env.ADMIN_EMAILS || '').split(',').map((s) 
 
 const cookieOpts = { httpOnly: true, secure: isProd, sameSite: 'lax', path: '/', maxAge: 7 * 24 * 3600 * 1000 };
 const sign = (u) => jwt.sign({ sub: u.user_id, tv: u.token_version }, process.env.JWT_SECRET, { expiresIn: '7d' });
+const safeGoogleAvatar = (value) => {
+  if (typeof value !== 'string' || value.length > 1200) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && (url.hostname === 'googleusercontent.com' || url.hostname.endsWith('.googleusercontent.com')) ? url.href : null;
+  } catch { return null; }
+};
 
 /** Optional auth: attaches req.user when the session is valid. Banned users are refused everywhere. */
 async function loadUser(req, res, next) {
@@ -66,30 +74,89 @@ const router = express.Router();
 router.post('/google', async (req, res, next) => {
   try {
     const credential = req.body && req.body.credential;
-    if (typeof credential !== 'string' || credential.length > 4096) return res.status(400).json({ error: 'bad_request' });
+    if (typeof credential !== 'string' || credential.length > 8192) return res.status(400).json({ error: 'bad_request' });
     const requestedRole = req.body && req.body.role;
     if (!['student', 'teacher'].includes(requestedRole)) return res.status(400).json({ error: 'bad_request' });
+    if (!process.env.GOOGLE_CLIENT_ID) return res.status(503).json({ error: 'google_not_configured' });
+
     let payload;
     try {
       payload = (await google.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID })).getPayload();
-    } catch { return res.status(401).json({ error: 'invalid_google_token' }); }
-    if (!payload.email || !payload.email_verified) return res.status(401).json({ error: 'email_not_verified' });
+    } catch (verifyError) {
+      // Diagnostic metadata only. Never log the credential or decoded token.
+      console.warn('[auth] Google ID token verification failed:', {
+        name: verifyError && verifyError.name || 'Error',
+        code: verifyError && verifyError.code || null,
+        status: verifyError && verifyError.response && verifyError.response.status || null,
+      });
+      return res.status(401).json({ error: 'invalid_google_token' });
+    }
+    if (!payload || !payload.sub || !payload.email || !payload.email_verified) {
+      return res.status(401).json({ error: 'email_not_verified' });
+    }
 
-    const isAdmin = adminEmails.has(payload.email.toLowerCase());
-    const { rows } = await query(
-      `INSERT INTO users (name, email, google_id, role, last_login_at)
-       VALUES ($1, $2, $3, $4, now())
-       ON CONFLICT (google_id) DO UPDATE
-         SET name = EXCLUDED.name, email = EXCLUDED.email, last_login_at = now(),
-             role = CASE WHEN $5 THEN 'admin' ELSE users.role END
-       RETURNING *`,
-      [payload.name || payload.email.split('@')[0], payload.email, payload.sub, requestedRole, isAdmin]
-    );
-    const user = rows[0];
+    const email = String(payload.email).trim().toLowerCase();
+    const displayName = String(payload.name || email.split('@')[0]).trim().slice(0, 80) || 'Student';
+    const isAdmin = adminEmails.has(email);
+    const avatarUrl = safeGoogleAvatar(payload.picture);
+
+    // Retry once on a username/email uniqueness race. The transaction also links an
+    // older verified-email account whose Google subject changed, instead of failing
+    // with a generic email_in_use response.
+    let user;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        user = await transaction(async (client) => {
+          const byGoogle = await client.query(
+            'SELECT * FROM users WHERE google_id=$1 FOR UPDATE', [payload.sub]
+          );
+          let current = byGoogle.rows[0];
+
+          if (!current) {
+            const byEmail = await client.query(
+              'SELECT * FROM users WHERE lower(email)=lower($1) FOR UPDATE', [email]
+            );
+            current = byEmail.rows[0] || null;
+          }
+
+          if (current) {
+            if (current.account_status === 'banned') throw Object.assign(new Error('account_banned'), { code: 'ACCOUNT_BANNED' });
+            const username = current.username || await reserveUsername(client, displayName, email, payload.sub);
+            const updated = await client.query(
+              `UPDATE users
+                  SET name=$2, email=$3, google_id=$4, username=coalesce(username,$5),
+                      avatar_url=coalesce($7,avatar_url), last_login_at=now(),
+                      role=CASE WHEN $6 THEN 'admin' ELSE role END,
+                      updated_at=now()
+                WHERE user_id=$1 RETURNING *`,
+              [current.user_id, displayName, email, payload.sub, username, isAdmin, avatarUrl]
+            );
+            return updated.rows[0];
+          }
+
+          const username = await reserveUsername(client, displayName, email, payload.sub);
+          const created = await client.query(
+            `INSERT INTO users (name,email,google_id,username,avatar_url,role,last_login_at)
+             VALUES ($1,$2,$3,$4,$5,$6,now()) RETURNING *`,
+            [displayName, email, payload.sub, username, avatarUrl, isAdmin ? 'admin' : requestedRole]
+          );
+          return created.rows[0];
+        });
+        break;
+      } catch (err) {
+        if (attempt === 0 && err.code === '23505') continue;
+        throw err;
+      }
+    }
+
+    if (!user) return res.status(503).json({ error: 'account_setup_failed' });
     if (user.account_status === 'banned') return res.status(403).json({ error: 'account_banned' });
-    res.cookie(COOKIE, sign(user), cookieOpts).json({ ok: true });
+    res.cookie(COOKIE, sign(user), cookieOpts).json({ ok: true, username: user.username });
   } catch (err) {
-    if (err.code === '23505') return res.status(409).json({ error: 'email_in_use' });
+    if (err.code === 'ACCOUNT_BANNED') return res.status(403).json({ error: 'account_banned' });
+    if (err.code === '23505' && err.constraint === 'users_email_lower_idx') return res.status(409).json({ error: 'email_in_use' });
+    if (err.code === 'NO_DB') return res.status(503).json({ error: 'database_unavailable' });
+    if (err.code === 'USERNAME_ALLOCATION_FAILED') return res.status(503).json({ error: 'account_setup_failed' });
     next(err);
   }
 });
@@ -104,19 +171,36 @@ router.post('/admin-login', async (req, res, next) => {
     if (!AE || !AP) return res.status(503).json({ error: 'admin_login_not_configured' });
     if (typeof email !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'bad_request' });
     if (!(safeEq(email.trim().toLowerCase(), AE) & safeEq(password, AP))) return res.status(401).json({ error: 'invalid_credentials' });
-    const { rows } = await query(
-      `INSERT INTO users (name, email, google_id, role, username, last_login_at)
-       VALUES ('Admin', $1, $2, 'admin', 'admin_' || substr(md5(lower($1)), 1, 24), now())
-       ON CONFLICT (google_id) DO UPDATE
-         SET role = 'admin', account_status = 'active',
-             username = COALESCE(users.username, EXCLUDED.username),
-             last_login_at = now()
-       RETURNING *`,
-      [AE, 'local:' + AE]);
-    res.cookie(COOKIE, sign(rows[0]), cookieOpts).json({ ok: true, admin: true });
-  } catch (err) { next(err); }
+    const user = await transaction(async (client) => {
+      const { rows: existing } = await client.query('SELECT * FROM users WHERE lower(email)=lower($1) FOR UPDATE', [AE]);
+      if (existing[0]) {
+        if (existing[0].account_status === 'banned') throw Object.assign(new Error('account_banned'), { code: 'ACCOUNT_BANNED' });
+        const username = existing[0].username || await reserveUsername(client, 'Admin', AE, existing[0].google_id);
+        const { rows } = await client.query(
+          `UPDATE users SET role='admin',username=coalesce(username,$2),last_login_at=now(),updated_at=now()
+            WHERE user_id=$1 RETURNING *`,
+          [existing[0].user_id, username]
+        );
+        return rows[0];
+      }
+      const username = await reserveUsername(client, 'Admin', AE, 'local:' + AE);
+      const { rows } = await client.query(
+        `INSERT INTO users (name,email,google_id,username,role,last_login_at)
+         VALUES ('Admin',$1,$2,$3,'admin',now()) RETURNING *`,
+        [AE, 'local:' + AE, username]
+      );
+      return rows[0];
+    });
+    if (user.account_status === 'banned') return res.status(403).json({ error: 'account_banned' });
+    res.cookie(COOKIE, sign(user), cookieOpts).json({ ok: true, admin: true });
+  } catch (err) {
+    if (err.code === 'ACCOUNT_BANNED') return res.status(403).json({ error: 'account_banned' });
+    if (err.code === 'NO_DB') return res.status(503).json({ error: 'database_unavailable' });
+    if (err.code === 'USERNAME_ALLOCATION_FAILED') return res.status(503).json({ error: 'account_setup_failed' });
+    next(err);
+  }
 });
 
 router.post('/logout', (req, res) => res.clearCookie(COOKIE).json({ ok: true }));
 
-module.exports = { router, loadUser, requireAuth, requireAdmin, requireNotTeacher, requireFetchHeader, COOKIE, sign, userFromToken };
+module.exports = { router, loadUser, requireAuth, requireAdmin, requireNotTeacher, requireFetchHeader, COOKIE, sign, userFromToken, safeGoogleAvatar };

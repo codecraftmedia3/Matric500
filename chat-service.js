@@ -230,9 +230,6 @@ async function listConversations(userId) {
             (SELECT u.name FROM conversation_members peer
                JOIN users u ON u.user_id=peer.user_id
               WHERE peer.conv_id=c.conv_id AND c.kind='dm' AND peer.user_id<>$1 LIMIT 1) AS "peerName",
-            (SELECT u.avatar_url FROM conversation_members peer
-               JOIN users u ON u.user_id=peer.user_id
-              WHERE peer.conv_id=c.conv_id AND c.kind='dm' AND peer.user_id<>$1 LIMIT 1) AS "peerAvatar",
             (SELECT u.username FROM conversation_members peer
                JOIN users u ON u.user_id=peer.user_id
               WHERE peer.conv_id=c.conv_id AND c.kind='dm' AND peer.user_id<>$1 LIMIT 1) AS "peerUsername"
@@ -497,19 +494,33 @@ async function search(userId, rawQuery) {
   if (searches.length >= 30) throw problem('rate_limited', 429);
   searches.push(now);
   searchBuckets.set(userId, searches);
-  const q = typeof rawQuery === 'string' ? rawQuery.trim().slice(0, 80) : '';
+
+  const raw = typeof rawQuery === 'string' ? rawQuery.trim().slice(0, 80) : '';
+  const handleOnly = raw.startsWith('@');
+  const q = raw.replace(/^@+/, '').trim();
   if (q.length < 2) throw problem('query_too_short');
+
   const { rows: users } = await db.query(
-    `SELECT user_id AS id, name, username FROM users
-      WHERE account_status='active' AND user_id<>$1 AND
-        role = 'student' AND NOT EXISTS (
+    `SELECT user_id AS id, name, username
+       FROM users
+      WHERE account_status='active' AND user_id<>$1 AND role='student'
+        AND username IS NOT NULL
+        AND NOT EXISTS (
           SELECT 1 FROM user_blocks b
            WHERE (b.blocker_id=$1 AND b.blocked_id=users.user_id)
               OR (b.blocker_id=users.user_id AND b.blocked_id=$1)
-        ) AND
-        (position(lower($2) in lower(name))>0 OR position(lower($2) in lower(username))>0)
-      ORDER BY name LIMIT 10`,
-    [userId, q]
+        )
+        AND (
+          position(lower($2) in lower(username))>0
+          OR ($3::boolean = false AND position(lower($2) in lower(name))>0)
+        )
+      ORDER BY
+        CASE WHEN lower(username)=lower($2) THEN 0
+             WHEN left(lower(username), length($2)) = lower($2) THEN 1
+             ELSE 2 END,
+        lower(username), lower(name)
+      LIMIT 20`,
+    [userId, q, handleOnly]
   );
   const { rows: groups } = await db.query(
     `SELECT conv_id AS id,name,description,subject FROM conversations
