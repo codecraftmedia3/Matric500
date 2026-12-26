@@ -161,11 +161,15 @@ $('profileForm').addEventListener('submit', async (event) => {
     const r = await fetch('/api/profile', { method: 'PUT', credentials: 'same-origin', headers: API_HEADERS, body: JSON.stringify(profileData) });
     if (!r.ok) {
       const error = await r.json().catch(() => ({}));
-      $('profileStatus').textContent = error.error === 'username_taken'
-        ? 'That username is unavailable. Try another one.'
-        : error.error === 'username_cooldown'
-          ? 'You can change your username once every 30 days.'
-          : 'Could not save. Please check the fields and try again.';
+      const messages = {
+        username_taken: 'That username is unavailable. Try another one.',
+        username_cooldown: 'You can change your username once every 30 days.',
+        bad_username: 'Use 3–30 lowercase letters, numbers, or underscores.',
+        school_not_found: 'That school is no longer available. Choose it again.',
+        database_unavailable: 'The database is temporarily unavailable. Please try again shortly.',
+        bad_request: 'Please check the profile fields and try again.',
+      };
+      $('profileStatus').textContent = messages[error.error] || 'Could not save. Please try again.';
       return;
     }
     location.replace('/');

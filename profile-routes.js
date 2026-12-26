@@ -29,8 +29,18 @@ router.get('/me', handle(async (req,res) => {
 router.put('/me', handle(async (req,res) => {
   const body=req.body||{};
   if (typeof body.bio !== 'string' || body.bio.length>300 || !['public','private'].includes(body.visibility)) throw fail('bad_request');
-  const avatar=safeUrl(body.avatarUrl), cover=safeUrl(body.coverUrl);
-  const { rows }=await query(`UPDATE users SET bio=$2,avatar_url=$3,cover_url=$4,profile_visibility=$5,updated_at=now() WHERE user_id=$1 RETURNING user_id AS id,name,username,grade,school,school_id AS "schoolId",bio,avatar_url AS "avatarUrl",cover_url AS "coverUrl",profile_visibility AS visibility`,[req.user.user_id,body.bio.trim(),avatar,cover,body.visibility]);
+  const hasAvatar = Object.prototype.hasOwnProperty.call(body, 'avatarUrl');
+  const hasCover = Object.prototype.hasOwnProperty.call(body, 'coverUrl');
+  const avatar = hasAvatar ? safeUrl(body.avatarUrl) : null;
+  const cover = hasCover ? safeUrl(body.coverUrl) : null;
+  const { rows }=await query(`UPDATE users
+    SET bio=$2,
+        avatar_url=CASE WHEN $3::boolean THEN $4 ELSE avatar_url END,
+        cover_url=CASE WHEN $5::boolean THEN $6 ELSE cover_url END,
+        profile_visibility=$7,updated_at=now()
+    WHERE user_id=$1
+    RETURNING user_id AS id,name,username,grade,school,school_id AS "schoolId",bio,avatar_url AS "avatarUrl",cover_url AS "coverUrl",profile_visibility AS visibility`,
+    [req.user.user_id,body.bio.trim(),hasAvatar,avatar,hasCover,cover,body.visibility]);
   res.json({profile:rows[0]});
 }));
 router.get('/profiles/:id', handle(async(req,res)=>{

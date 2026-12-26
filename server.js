@@ -16,6 +16,7 @@ const aiRoutes = require('./ai-routes');
 const news = require('./news-routes');
 const schools = require('./schools');
 const chat = require('./chat-routes');
+const socialProfiles = require('./profile-routes');
 const { attachChatSocket } = require('./chat-socket');
 
 /* ---------- fail fast on bad configuration ---------- */
@@ -53,6 +54,12 @@ function createApp() {
   app.use(cookieParser());
   app.use('/api', rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
   app.use('/api/auth', rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false }));
+  app.get('/health/live', (req, res) => res.json({ ok: true }));
+  app.get('/health/ready', async (req, res) => {
+    try { await db.query('SELECT 1'); res.json({ ok: true, database: 'ready' }); }
+    catch (err) { res.status(503).json({ ok: false, database: 'unavailable' }); }
+  });
+
   app.use('/api', auth.requireFetchHeader, auth.loadUser, roadmap.entitlements);
 
   app.use('/api/auth', auth.router);
@@ -61,6 +68,7 @@ function createApp() {
   app.use('/api', schools.public);
   app.use('/api', news.user);
   app.use('/api/socials', chat.user);
+  app.use('/api/socials', socialProfiles);
   app.use('/api/admin/chat', chat.admin);
   app.use('/api/admin', schools.admin);
   app.use('/api/admin', news.admin);
@@ -93,14 +101,18 @@ function createApp() {
 
   app.use((err, req, res, next) => {
     console.error('[error]', err.code || '', err.message);
-    res.status(err.status || 500).json({ error: err.code || 'server_error' });
+    const status = err.status || (err.code === 'NO_DB' ? 503 : 500);
+    const code = err.code === 'NO_DB' ? 'database_unavailable' : (err.code || 'server_error');
+    res.status(status).json({ error: code });
   });
   return app;
 }
 
 async function start() {
   try {
-    await db.connectDb(3, 1000).catch((err) => console.error('[startup] running WITHOUT database (login/admin disabled):', err.message));
+    // Database-backed features are not healthy without PostgreSQL. Fail startup
+    // instead of serving an app that can only return misleading save failures.
+    await db.connectDb(3, 1000);
     const port = Number(process.env.PORT || 3000);
     const app = createApp();
     const server = http.createServer(app);

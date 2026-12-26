@@ -18,7 +18,7 @@ router.post('/ai/chat', requireAuth, limiter, async (req, res) => {
   const raw = Array.isArray(req.body && req.body.messages) ? req.body.messages.slice(-10) : [];
   const messages = raw.map((m) => ({
     role: m && m.role === 'assistant' ? 'assistant' : 'user',
-    content: typeof m && typeof m.content === 'string' ? m.content.slice(0, 1000).replace(/[\u0000-\u001f]+/g, ' ').trim() : '',
+    content: m && typeof m.content === 'string' ? m.content.slice(0, 1000).replace(/[\u0000-\u001f]+/g, ' ').trim() : '',
   })).filter((m) => m.content);
   if (!messages.length || messages[messages.length - 1].role !== 'user') return res.status(400).json({ error: 'bad_request' });
   const ctx = req.body && req.body.context ? req.body.context : {};

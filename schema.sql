@@ -63,6 +63,9 @@ CREATE TABLE IF NOT EXISTS schools (
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text NOT NULL DEFAULT '' CHECK (char_length(bio) <= 300);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS cover_url text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_visibility text NOT NULL DEFAULT 'public' CHECK (profile_visibility IN ('public','private'));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username_changed_at timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username_change_count integer NOT NULL DEFAULT 0 CHECK (username_change_count >= 0);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS school_id uuid REFERENCES schools(school_id) ON DELETE SET NULL;
@@ -167,6 +170,51 @@ CREATE TABLE IF NOT EXISTS user_blocks (
   PRIMARY KEY (blocker_id, blocked_id),
   CHECK (blocker_id <> blocked_id)
 );
+
+
+-- Social profile relationships. These tables are deliberately separate from
+-- chat membership: following, friendship and Close Friends have different rules.
+CREATE TABLE IF NOT EXISTS social_follows (
+  follower_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  followed_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'accepted' CHECK (status IN ('pending','accepted')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (follower_id, followed_id),
+  CHECK (follower_id <> followed_id)
+);
+CREATE INDEX IF NOT EXISTS social_follows_followed_status_idx
+  ON social_follows(followed_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS social_follows_follower_status_idx
+  ON social_follows(follower_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS social_friend_requests (
+  request_id bigserial PRIMARY KEY,
+  requester_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  recipient_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending','accepted','declined','cancelled','removed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (requester_id <> recipient_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS social_friend_requests_active_pair_idx
+  ON social_friend_requests(LEAST(requester_id, recipient_id), GREATEST(requester_id, recipient_id))
+  WHERE status IN ('pending','accepted');
+CREATE INDEX IF NOT EXISTS social_friend_requests_recipient_status_idx
+  ON social_friend_requests(recipient_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS social_friend_requests_requester_status_idx
+  ON social_friend_requests(requester_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS social_close_friends (
+  owner_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  friend_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner_id, friend_id),
+  CHECK (owner_id <> friend_id)
+);
+CREATE INDEX IF NOT EXISTS social_close_friends_friend_idx
+  ON social_close_friends(friend_id, owner_id);
 
 CREATE TABLE IF NOT EXISTS chat_reports (
   report_id bigserial PRIMARY KEY,

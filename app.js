@@ -328,11 +328,15 @@ async function saveProfile() {
     $('saveNote').textContent = 'Saved';
   } catch (error) {
     btn.disabled = false;
-    $('saveNote').textContent = error.message === 'username_taken'
-      ? 'That username is unavailable. Try another one.'
-      : error.message === 'username_cooldown'
-        ? 'You can change your username once every 30 days.'
-        : 'Could not save. Try again.';
+    const saveMessages = {
+      username_taken: 'That username is unavailable. Try another one.',
+      username_cooldown: 'You can change your username once every 30 days.',
+      bad_username: 'Use 3–30 lowercase letters, numbers, or underscores.',
+      school_not_found: 'That school is no longer available. Choose it again.',
+      database_unavailable: 'The database is temporarily unavailable. Please try again shortly.',
+      bad_request: 'Check the profile fields and try again.',
+    };
+    $('saveNote').textContent = saveMessages[error.message] || 'Could not save. Try again.';
   }
 }
 

@@ -7,8 +7,11 @@ const { query, transaction } = require('./db');
 const { reserveUsername } = require('./username');
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET must be configured with at least 32 characters in production.');
+  }
   process.env.JWT_SECRET = crypto.randomBytes(48).toString('hex');
-  console.warn('[config] JWT_SECRET missing/short: using a temporary one (logins reset on restart). Set JWT_SECRET in .env');
+  console.warn('[config] JWT_SECRET missing/short: using a temporary development secret (logins reset on restart). Set JWT_SECRET in .env');
 }
 const COOKIE = 'm500_session';
 const isProd = process.env.NODE_ENV === 'production';
@@ -40,8 +43,11 @@ async function loadUser(req, res, next) {
     next();
   } catch (err) {
     if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') res.clearCookie(COOKIE);
-    else console.error('[auth] session lookup failed:', err.code || err.message);
-    req.user = null; next();   // never block public content because of a session/db problem
+    else {
+      console.error('[auth] session lookup failed:', err.code || err.message);
+      return next(err);
+    }
+    req.user = null; next();
   }
 }
 
@@ -124,7 +130,7 @@ router.post('/google', async (req, res, next) => {
             const username = current.username || await reserveUsername(client, displayName, email, payload.sub);
             const updated = await client.query(
               `UPDATE users
-                  SET name=$2, email=$3, google_id=$4, username=coalesce(username,$5),
+                  SET name=COALESCE(NULLIF(name,''),$2), email=$3, google_id=$4, username=coalesce(username,$5),
                       avatar_url=coalesce($7,avatar_url), last_login_at=now(),
                       role=CASE WHEN $6 THEN 'admin' ELSE role END,
                       updated_at=now()
