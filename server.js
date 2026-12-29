@@ -11,6 +11,7 @@ const rateLimit = require('express-rate-limit');
 const db = require('./db');
 const auth = require('./auth');
 const roadmap = require('./roadmap');
+const accountRoutes = require('./account-routes');
 const admin = require('./admin');
 const aiRoutes = require('./ai-routes');
 const news = require('./news-routes');
@@ -63,6 +64,7 @@ function createApp() {
   app.use('/api', auth.requireFetchHeader, auth.loadUser, roadmap.entitlements);
 
   app.use('/api/auth', auth.router);
+  app.use('/api/account', accountRoutes);
   app.use('/api', roadmap.router);
   app.use('/api', aiRoutes);
   app.use('/api', schools.public);

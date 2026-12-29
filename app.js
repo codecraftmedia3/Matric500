@@ -252,7 +252,10 @@ function renderProfile() {
   const identity = editingProfile ? `
     <div class="mt-4 space-y-4">
       <label class="block text-sm font-bold">Name<input id="nameInput" maxlength="80" autocomplete="name" value="${esc(profile.name || (ME && ME.name) || '')}" class="${field}"></label>
-      <label class="block text-sm font-bold">Username<input id="usernameInput" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(profile.username || '')}" placeholder="your_username" class="${field}"><span class="text-xs font-normal text-muted">Lowercase letters, numbers, and underscores. Changes are limited to once every 30 days.</span></label>
+      <div class="space-y-2">
+        <label class="block text-sm font-bold">Username<input id="usernameInput" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(profile.username || '')}" placeholder="your_username" class="${field}"><span class="text-xs font-normal text-muted">Use 3–30 lowercase letters, numbers, or underscores.</span></label>
+        <div class="flex flex-wrap items-center gap-3"><button id="usernameSaveBtn" type="button" class="min-h-[40px] rounded-full border-2 border-ink px-4 text-sm font-bold hover:bg-ink hover:text-white disabled:opacity-50">Save username</button><span id="usernameSaveNote" class="text-sm text-muted" role="status" aria-live="polite"></span></div>
+      </div>
       <label class="block text-sm font-bold">Grade
         <select id="gradeInput" class="${field}"><option value="">Choose…</option>${[9, 10, 11, 12].map((g) => `<option value="${g}" ${Number(profile.grade) === g ? 'selected' : ''}>Grade ${g}</option>`).join('')}</select></label>
       <label class="block text-sm font-bold">School<select id="schoolInput" class="${field}">${schoolOptionsHtml}</select>
@@ -294,18 +297,60 @@ function renderProfile() {
     </div>`;
 }
 
+async function saveUsername() {
+  const username = $('usernameInput').value.trim().toLowerCase();
+  const btn = $('usernameSaveBtn');
+  const note = $('usernameSaveNote');
+  if (!/^[a-z0-9_]{3,30}$/.test(username)) {
+    note.textContent = 'Use 3–30 lowercase letters, numbers, or underscores.';
+    return;
+  }
+
+  btn.disabled = true;
+  note.textContent = 'Saving…';
+  try {
+    const response = await fetch('/api/account/username', {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: API_HEADERS,
+      body: JSON.stringify({ username }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const messages = {
+        bad_username: 'Use 3–30 lowercase letters, numbers, or underscores.',
+        reserved_username: 'That username is reserved. Choose another one.',
+        username_taken: 'That username is unavailable. Try another one.',
+        username_rate_limited: 'Too many username attempts. Try again in 15 minutes.',
+        auth_required: 'Your session has expired. Sign in again.',
+        database_unavailable: 'The database is temporarily unavailable. Please try again shortly.',
+      };
+      let message = messages[result.error] || 'Could not save username. Try again.';
+      throw new Error(message);
+    }
+
+    profile.username = result.username;
+    ME.username = result.username;
+    $('usernameInput').value = result.username;
+    note.textContent = result.changed ? 'Saved.' : 'Username is already up to date.';
+  } catch (error) {
+    note.textContent = error.message || 'Could not save username. Try again.';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function saveProfile() {
   const name = $('nameInput').value.trim();
-  const username = $('usernameInput').value.trim().toLowerCase();
   const gradeValue = $('gradeInput').value;
   const schoolChoice = $('schoolInput').value;
   const schoolName = $('schoolNameInput').value.trim();
   const stream = document.querySelector('input[name="streamInput"]:checked')?.value || null;
   const grade = gradeValue ? Number(gradeValue) : null;
   const btn = $('profileSaveBtn');
-  if (name.length < 1 || name.length > 80 || !/^[a-z0-9_]{3,30}$/.test(username) || !schoolChoice || (grade !== null && ![9, 10, 11, 12].includes(grade)) ||
+  if (name.length < 1 || name.length > 80 || !schoolChoice || (grade !== null && ![9, 10, 11, 12].includes(grade)) ||
       (schoolChoice === '__missing__' && (schoolName.length < 1 || schoolName.length > 120))) {
-    $('saveNote').textContent = 'Check your name, username, grade, and school.';
+    $('saveNote').textContent = 'Check your name, grade, and school.';
     return;
   }
   btn.disabled = true;
@@ -313,7 +358,7 @@ async function saveProfile() {
   try {
     const school = schoolOptions.find((item) => item.id === schoolChoice);
     const profileData = {
-      name, username, grade, stream,
+      name, grade, stream,
       schoolId: schoolChoice === '__missing__' ? null : schoolChoice || null,
       schoolName: schoolChoice === '__missing__' ? schoolName : '',
     };
@@ -322,7 +367,7 @@ async function saveProfile() {
       const result = await r.json().catch(() => ({}));
       throw new Error(result.error || 'save_failed');
     }
-    profile = { name, username, grade, school: school ? school.name : schoolChoice === '__missing__' ? '' : '', schoolId: school ? school.id : null, stream };
+    profile = { ...profile, name, grade, school: school ? school.name : schoolChoice === '__missing__' ? '' : '', schoolId: school ? school.id : null, stream };
     profileSaved = true; editingProfile = false;
     renderProfile();
     $('saveNote').textContent = 'Saved';
@@ -330,7 +375,6 @@ async function saveProfile() {
     btn.disabled = false;
     const saveMessages = {
       username_taken: 'That username is unavailable. Try another one.',
-      username_cooldown: 'You can change your username once every 30 days.',
       bad_username: 'Use 3–30 lowercase letters, numbers, or underscores.',
       school_not_found: 'That school is no longer available. Choose it again.',
       database_unavailable: 'The database is temporarily unavailable. Please try again shortly.',
@@ -482,6 +526,7 @@ document.addEventListener('click', (e) => {
   if (q('#tourBack')) return (step--, renderStep());
   if (q('#tourSkip')) return endTour();
   if (q('#toTop')) return window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (q('#usernameSaveBtn')) return saveUsername();
   if (q('#profileSaveBtn')) return saveProfile();
   if (q('#profileEditBtn')) { editingProfile = true; renderProfile(); return $('nameInput').focus(); }
   if (q('#profileCancelBtn')) { editingProfile = false; return renderProfile(); }

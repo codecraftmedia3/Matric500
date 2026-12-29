@@ -2,10 +2,10 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
-const { query } = require('./db');
-const { transaction } = require('./db');
+const { query, transaction } = require('./db');
 const { requireAuth } = require('./auth');
 const { afterProfileChange } = require('./chat-service');
+const { updateUsernameInTransaction } = require('./username-service');
 
 const FILES = ['roadmap-data.json', 'roadmap-social.json'];
 const STREAMS = ['natural', 'social', 'both'];
@@ -184,12 +184,11 @@ router.put('/profile', requireAuth, async (req, res, next) => {
   try {
     const { name, username: rawUsername, grade, schoolId, schoolName, school, stream } = req.body || {};
     const n = typeof name === 'string' ? name.trim() : '';
-    const username = typeof rawUsername === 'string' ? rawUsername.trim().toLowerCase() : '';
+
     const g = grade === null || grade === '' ? null : Number(grade);
     const typedSchool = typeof schoolName === 'string' ? schoolName.trim().replace(/\s+/g, ' ')
       : typeof school === 'string' ? school.trim().replace(/\s+/g, ' ') : '';
     if (n.length < 1 || n.length > 80) return res.status(400).json({ error: 'bad_request' });
-    if (rawUsername !== undefined && !/^[a-z0-9_]{3,30}$/.test(username)) return res.status(400).json({ error: 'bad_username' });
     if (g !== null && !(Number.isInteger(g) && g >= 9 && g <= 12)) return res.status(400).json({ error: 'bad_request' });
     if (typedSchool.length > 120) return res.status(400).json({ error: 'bad_request' });
     if (stream !== null && stream !== undefined && !['natural', 'social'].includes(stream)) return res.status(400).json({ error: 'bad_request' });
@@ -198,18 +197,10 @@ router.put('/profile', requireAuth, async (req, res, next) => {
     }
     if ((schoolId === undefined || schoolId === null || schoolId === '') && typedSchool.length > 120) return res.status(400).json({ error: 'bad_request' });
     const { rows } = await transaction(async (client) => {
-      if (username) {
-        const { rows: currentRows } = await client.query(
-          `SELECT username,username_change_count,
-                      (username_change_count > 0 AND username_changed_at > now() - interval '30 days') AS username_change_locked
-             FROM users WHERE user_id=$1 FOR UPDATE`,
-          [req.user.user_id]
-        );
-        const current = currentRows[0];
-        if (!current) throw Object.assign(new Error('auth_required'), { code: 'auth_required', status: 401 });
-        if (current.username !== username && current.username_change_locked) {
-          throw Object.assign(new Error('username_cooldown'), { code: 'username_cooldown', status: 429 });
-        }
+      // Onboarding remains atomic: username and academic profile are committed
+      // together, but username policy is shared with the account settings API.
+      if (rawUsername !== undefined) {
+        await updateUsernameInTransaction(client, req.user.user_id, rawUsername);
       }
       let school = null;
       if (schoolId) {
@@ -236,20 +227,19 @@ router.put('/profile', requireAuth, async (req, res, next) => {
       const schoolNameValue = school ? school.name : null;
       const updated = await client.query(
         `UPDATE users SET name=$2, grade=$3, school=$4, school_id=$5, stream=$6,
-                          username=coalesce($7,username),
-                          username_changed_at=CASE WHEN $7 IS NOT NULL AND username IS DISTINCT FROM $7 THEN now() ELSE username_changed_at END,
-                          username_change_count=CASE WHEN $7 IS NOT NULL AND username IS DISTINCT FROM $7 THEN username_change_count + 1 ELSE username_change_count END,
                           updated_at=now()
           WHERE user_id=$1 RETURNING name,grade,school,school_id,stream,username`,
-        [req.user.user_id, n, g, schoolNameValue, school && school.school_id, stream || null, username || null]
+        [req.user.user_id, n, g, schoolNameValue, school && school.school_id, stream || null]
       );
       if (!updated.rows[0]) throw Object.assign(new Error('auth_required'), { code: 'auth_required', status: 401 });
       await afterProfileChange(client, req.user.user_id, school && school.school_id, g);
-      return updated.rows;
+      return updated;
     });
     res.json({ ok: true, profile: { ...rows[0], schoolId: rows[0].school_id } });
   } catch (err) {
-    if (err.code === '23505' && err.constraint === 'users_username_lower_idx') return res.status(409).json({ error: 'username_taken' });
+    if (['bad_username', 'reserved_username', 'username_taken', 'auth_required'].includes(err.code)) {
+      return res.status(err.status || 400).json({ error: err.code });
+    }
     next(err);
   }
 });

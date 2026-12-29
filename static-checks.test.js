@@ -67,3 +67,34 @@ test('database failures are not silently converted into unauthenticated requests
   assert.match(server, /err\.code === 'NO_DB' \? 503/);
   assert.match(server, /health\/ready/);
 });
+
+test('username editing uses one shared policy and an authenticated account endpoint', () => {
+  const service = read('username-service.js');
+  const account = read('account-routes.js');
+  const roadmap = read('roadmap.js');
+  const app = read('app.js');
+  const server = read('server.js');
+  assert.match(service, /RESERVED_USERNAMES/);
+  assert.match(service, /FOR UPDATE/);
+  assert.match(account, /router\.patch\('\/username', requireAuth, usernameAttemptLimiter/);
+  assert.match(account, /req\.user\.user_id/);
+  assert.match(roadmap, /updateUsernameInTransaction\(client, req\.user\.user_id, rawUsername\)/);
+  assert.match(app, /fetch\('\/api\/account\/username'/);
+  assert.match(app, /async function saveUsername\(/);
+  assert.match(server, /app\.use\('\/api\/account', accountRoutes\)/);
+  assert.match(account, /windowMs:\s*15 \* 60 \* 1000/);
+  assert.match(account, /limit:\s*5/);
+  assert.doesNotMatch(service + account + roadmap + app + loginText(), /username_cooldown|interval ['"]30 days|once every 30 days|username_change_locked/i);
+});
+
+function loginText() {
+  return read('login.js');
+}
+
+test('profile save returns the full PostgreSQL query result and grade values are cast to smallint', () => {
+  const roadmap = read('roadmap.js');
+  const chat = read('chat-service.js');
+  assert.match(roadmap, /return updated;\s*\}\);\s*res\.json\(\{ ok: true, profile: \{ \.\.\.rows\[0\]/);
+  assert.doesNotMatch(roadmap, /return updated\.rows;/);
+  assert.match(chat, /s\.name \|\| ' · Grade ' \|\| \$2::smallint::text, s\.school_id, \$2::smallint/);
+});

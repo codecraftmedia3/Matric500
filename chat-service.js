@@ -73,7 +73,7 @@ async function afterProfileChange(client, userId, schoolId, grade) {
   if (!schoolId || !grade) return;
   const { rows } = await client.query(
     `INSERT INTO conversations(kind, name, school_id, grade)
-     SELECT 'league', s.name || ' · Grade ' || $2::text, s.school_id, $2
+     SELECT 'league', s.name || ' · Grade ' || $2::smallint::text, s.school_id, $2::smallint
        FROM schools s WHERE s.school_id = $1 AND s.active
      ON CONFLICT (school_id, grade) WHERE kind = 'league' DO UPDATE SET name = EXCLUDED.name
      RETURNING conv_id, name, school_id, grade`,

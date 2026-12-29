@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { RESERVED_USERNAMES } = require('./username-service');
 
 function cleanPart(value) {
   return String(value || '')
@@ -27,7 +28,7 @@ async function reserveUsername(client, name, email, externalId) {
     base,
     `${base.slice(0, 9)}_${digest.slice(0, 20)}`,
     `${base.slice(0, 5)}_${digest.slice(0, 24)}`,
-  ];
+  ].filter((candidate) => !RESERVED_USERNAMES.has(candidate));
 
   for (const candidate of candidates) {
     const { rows } = await client.query(
