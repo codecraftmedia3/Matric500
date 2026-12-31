@@ -31,6 +31,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_idx ON users (lower(email));
 CREATE INDEX IF NOT EXISTS users_status_idx ON users (account_status);
 CREATE INDEX IF NOT EXISTS users_registered_idx ON users (registration_date DESC);
 
+-- Remove legacy per-student Gemini API credentials. Matric500 does not collect
+-- student API keys or invoke Gemini for this youth-directed education service.
+DROP TABLE IF EXISTS user_ai_settings;
+
 CREATE TABLE IF NOT EXISTS admin_audit (
   id         bigserial PRIMARY KEY,
   admin_id   uuid NOT NULL REFERENCES users(user_id),

@@ -177,26 +177,19 @@ router.post('/admin-login', async (req, res, next) => {
     if (!AE || !AP) return res.status(503).json({ error: 'admin_login_not_configured' });
     if (typeof email !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'bad_request' });
     if (!(safeEq(email.trim().toLowerCase(), AE) & safeEq(password, AP))) return res.status(401).json({ error: 'invalid_credentials' });
-    const user = await transaction(async (client) => {
-      const { rows: existing } = await client.query('SELECT * FROM users WHERE lower(email)=lower($1) FOR UPDATE', [AE]);
-      if (existing[0]) {
-        if (existing[0].account_status === 'banned') throw Object.assign(new Error('account_banned'), { code: 'ACCOUNT_BANNED' });
-        const username = existing[0].username || await reserveUsername(client, 'Admin', AE, existing[0].google_id);
-        const { rows } = await client.query(
-          `UPDATE users SET role='admin',username=coalesce(username,$2),last_login_at=now(),updated_at=now()
-            WHERE user_id=$1 RETURNING *`,
-          [existing[0].user_id, username]
-        );
-        return rows[0];
-      }
-      const username = await reserveUsername(client, 'Admin', AE, 'local:' + AE);
-      const { rows } = await client.query(
-        `INSERT INTO users (name,email,google_id,username,role,last_login_at)
-         VALUES ('Admin',$1,$2,$3,'admin',now()) RETURNING *`,
-        [AE, 'local:' + AE, username]
-      );
-      return rows[0];
-    });
+    const { rows } = await query(
+      `INSERT INTO users (name, email, google_id, role, username, last_login_at)
+       VALUES ('Admin', $1, $2, 'admin', 'admin_' || substr(md5(lower($1)), 1, 24), now())
+       ON CONFLICT (lower(email)) DO UPDATE
+       SET role='admin',
+           username = COALESCE(users.username, EXCLUDED.username),
+           last_login_at=now(),
+           updated_at=now()
+       RETURNING *`,
+      [AE, 'local:' + AE]
+    );
+    const user = rows[0];
+    if (!user) return res.status(503).json({ error: 'account_setup_failed' });
     if (user.account_status === 'banned') return res.status(403).json({ error: 'account_banned' });
     res.cookie(COOKIE, sign(user), cookieOpts).json({ ok: true, admin: true });
   } catch (err) {

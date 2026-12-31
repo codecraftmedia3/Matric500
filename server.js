@@ -95,6 +95,7 @@ function createApp() {
     '/login.js': 'login.js',
     '/assistant.js': 'assistant.js',
     '/socials.css': 'socials.css',
+    '/design-system.css': 'design-system.css',
     '/socials.js': 'socials.js',
   };
   app.get(Object.keys(PUBLIC), (req, res) => res.sendFile(path.join(__dirname, PUBLIC[req.path]), { maxAge: '5m' }));

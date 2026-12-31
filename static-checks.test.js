@@ -55,9 +55,18 @@ test('Google login preserves a user-edited display name', () => {
   assert.match(auth, /name=COALESCE\(NULLIF\(name,''\),\$2\)/);
 });
 
-test('AI message validation safely handles null entries', () => {
+test('AI tutor is disabled safely until a provider suitable for school students is selected', () => {
   const ai = read('ai-routes.js');
-  assert.match(ai, /m && typeof m\.content === 'string'/);
+  const assistant = read('assistant.js');
+  const schema = read('schema.sql');
+  assert.match(ai, /router\.post\('\/ai\/chat', requireAuth/);
+  assert.match(ai, /status\(503\)\.json\(\{ error: 'ai_provider_unavailable' \}\)/);
+  assert.match(ai, /module\.exports = router;/);
+  assert.match(assistant, /Temporarily unavailable/);
+  assert.match(assistant, /No personal API key is needed or requested/);
+  assert.doesNotMatch(assistant, /apiKey|aistudio|ai\/settings|Gemini API key/i);
+  assert.doesNotMatch(ai, /generativelanguage|api\.anthropic|openai\.com/);
+  assert.match(schema, /DROP TABLE IF EXISTS user_ai_settings/i);
 });
 
 test('database failures are not silently converted into unauthenticated requests', () => {
@@ -66,4 +75,28 @@ test('database failures are not silently converted into unauthenticated requests
   assert.match(auth, /return next\(err\)/);
   assert.match(server, /err\.code === 'NO_DB' \? 503/);
   assert.match(server, /health\/ready/);
+});
+
+test('AI assistant asset remains reachable through the server allowlist', () => {
+  const server = read('server.js');
+  const index = read('index.html');
+  const login = read('login.html');
+  assert.match(server, /app\.use\('\/api', aiRoutes\)/);
+  assert.match(server, /'\/assistant\.js': 'assistant\.js'/);
+  assert.match(server, /'\/design-system\.css': 'design-system\.css'/);
+  assert.match(index, /design-system\.css/);
+  assert.match(login, /design-system\.css/);
+});
+
+test('obsolete student AI-key environment variables are removed', () => {
+  assert.doesNotMatch(read('.env.example'), /AI_KEY_ENCRYPTION_SECRET|ANTHROPIC_API_KEY|GEMINI_API_KEY/);
+  assert.doesNotMatch(read('render.yaml'), /AI_KEY_ENCRYPTION_SECRET|GEMINI_API_KEY/);
+});
+
+test('Social profile relationship routes are currently backend-only, not falsely exposed in Socials UI', () => {
+  const socials = read('socials.js');
+  const html = read('socials.html');
+  assert.match(html, /href="\/#\/profile"/);
+  assert.doesNotMatch(socials, /['\"`]\/api\/socials\/me['\"`]/);
+  assert.doesNotMatch(socials, /\/api\/socials\/(?:profiles|follow-requests|friend-requests|close-friends)(?:\/|['\"`])/);
 });

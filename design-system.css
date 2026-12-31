@@ -1,0 +1,32 @@
+/* Matric500 Academic — shared visual layer for study, onboarding and profile screens. */
+:root{--m5-paper:#F3F4EE;--m5-forest:#0F2A23;--m5-emerald:#1F6B4F;--m5-volt:#C8F25A;--m5-coral:#FF6F4D;--m5-line:#DDE2D8;--m5-sage:#E9EFE1;--m5-muted:#3F544B}
+html{scroll-behavior:smooth}
+body{font-family:'Figtree',system-ui,sans-serif;color:var(--m5-forest)}
+.font-display,h1,h2,h3{font-family:'Bricolage Grotesque','Figtree',sans-serif}
+button,a,input,select,textarea{transition:background-color .12s ease-out,border-color .12s ease-out,color .12s ease-out,box-shadow .12s ease-out}
+:focus-visible{outline:3px solid var(--m5-emerald)!important;outline-offset:3px!important}
+/* Study hub */
+#view-home .lg\:col-span-2>div:first-child{letter-spacing:-.02em}
+#view-home .rounded-\[28px\].bg-ink{border:1px solid rgba(200,242,90,.16);box-shadow:0 18px 45px rgba(15,42,35,.10)}
+#view-home section[aria-labelledby] h2,#view-profile section h2{letter-spacing:-.025em}
+#view-home li>a{min-height:88px;border-radius:18px;box-shadow:0 2px 10px rgba(15,42,35,.025)}
+#view-home li>a:hover{border-color:var(--m5-emerald);box-shadow:0 8px 24px rgba(15,42,35,.07);transform:translateY(-1px)}
+#view-home section[aria-labelledby="hRevisit"]{border-radius:20px;box-shadow:0 2px 12px rgba(15,42,35,.025)}
+/* Roadmap cards */
+#view-roadmap>h1,#view-profile>h1{letter-spacing:-.04em}
+#view-roadmap>a{border:1px solid rgba(15,42,35,.08);box-shadow:0 4px 18px rgba(15,42,35,.035)}
+#view-roadmap>a:hover{box-shadow:0 14px 32px rgba(15,42,35,.10)}
+/* Topic tree and lesson reader */
+#view-subject .mx-auto>div:first-of-type{border-width:1px;border-radius:22px;box-shadow:0 8px 24px rgba(15,42,35,.06)}
+#view-subject .tree-item>div:not(.branch),#view-subject .tree-item>button{box-shadow:0 2px 8px rgba(15,42,35,.035)}
+#nmBox{border:1px solid var(--m5-line);border-radius:22px}
+/* Profile */
+#view-profile .mt-6.grid>section{border-radius:20px;box-shadow:0 3px 14px rgba(15,42,35,.035)}
+#view-profile input,#view-profile select{min-height:46px;border-radius:12px;background:#FAFBF7}
+/* Sign-in onboarding */
+body:has(#profileForm) main>div{border-radius:26px;border-color:var(--m5-line);box-shadow:0 18px 48px rgba(15,42,35,.08)}
+body:has(#profileForm) header{background:rgba(255,255,255,.7);backdrop-filter:blur(12px)}
+body:has(#profileForm) input:not([type=radio]),body:has(#profileForm) select{min-height:46px;border-radius:12px;background:#FAFBF7}
+body:has(#profileForm) button[type=submit]{box-shadow:0 5px 14px rgba(15,42,35,.12)}
+@media(max-width:640px){#view-home .rounded-\[28px\].bg-ink{padding:20px;border-radius:22px}#view-roadmap>a{min-height:245px}body:has(#profileForm) main{padding-top:24px;padding-bottom:34px}body:has(#profileForm) main>div{padding:22px;border-radius:22px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important}}
