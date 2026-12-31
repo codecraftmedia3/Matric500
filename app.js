@@ -28,6 +28,7 @@ let profileSaved = !!(ME && ME.profileComplete);
 let editingProfile = !profileSaved;
 let toured = store.get('m500_tour_done', false);
 let current = null;                 // subject key on the subject view
+let lastReaderTopicId = null;
 const openChapters = new Set();
 
 const status = (id) => progress[id] || '';
@@ -75,7 +76,7 @@ const firstName = () => String(profile.name || (ME && ME.name) || '').trim().spl
 const hardIds = () => Object.keys(INDEX).filter((i) => status(i) === 'challenging');
 
 /* ---------- router ---------- */
-const VIEWS = ['home', 'roadmap', 'subject', 'exams', 'profile'];
+const VIEWS = ['home', 'roadmap', 'subject', 'exams', 'profile', 'reader', 'exam', 'ai'];
 function show(view, tab, title) {
   for (const v of VIEWS) $('view-' + v).classList.toggle('hidden', v !== view);
   document.querySelectorAll('[data-tab]').forEach((a) => (a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
@@ -92,56 +93,64 @@ function route() {
     if (!toured) startTour();
   } else if (name === 'roadmap') { renderRoadmap(); show('roadmap', 'roadmap', 'Roadmap'); }
   else if (name === 'exams')     { renderExams();   show('exams', 'exams', 'Exams'); }
+  else if (name === 'exam' && arg) { show('exam', 'exams', 'Exam'); renderExamRunner(decodeURIComponent(arg)); }
+  else if (name === 'reader' && arg) { renderReader(decodeURIComponent(arg)); }
+  else if (name === 'ai') { show('ai', 'ai', 'AI Study Tutor'); const root=$('view-ai'); if(window.M500AITutor) window.M500AITutor.render(root,window.M500?window.M500.context():{}); else root.innerHTML='<div class="m500-empty">Loading AI Study Tutor…</div>'; }
   else if (name === 'profile')   { renderProfile(); show('profile', 'profile', 'Profile'); }
   else                           { renderHome();    show('home', 'home'); }
 }
 window.addEventListener('hashchange', route);
 const goto = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
 
-/* ---------- home ---------- */
+/* ---------- home study hub ---------- */
 function renderHome() {
   const all = count(Object.keys(INDEX));
-  const p = pct(all);
+  const readiness = pct(all);
   const hard = hardIds();
   const keys = Object.keys(SUBJECTS);
-  const started = keys.find((k) => { const c = count(idsOf(k)); return c.done > 0 && c.done < c.total; });
-  const target = started || keys[0];
-  const C = 2 * Math.PI * 26, dash = (p / 100) * C;
-  const name = firstName();
-
-  const subjectRows = keys.map((k) => {
-    const s = SUBJECTS[k], sp = pct(count(idsOf(k)));
-    return `<li><a href="#/subject/${esc(encodeURIComponent(k))}" class="flex items-center gap-4 rounded-2xl border border-line bg-surface p-4 hover:border-ink">
-      <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-ink font-display text-base font-extrabold text-volt" aria-hidden="true">${esc(s.name.slice(0, 2))}</span>
-      <span class="min-w-0 flex-1"><span class="block truncate font-display text-base font-bold">${esc(s.name)}</span><span class="mt-1.5 block">${bar(sp, '#1F6B4F', 'h-1.5')}</span></span>
-      <span class="text-xs font-bold text-muted">${sp}%</span></a></li>`;
+  const nextId = Object.keys(INDEX).find((id) => status(id) !== 'done');
+  const next = nextId ? INDEX[nextId] : null;
+  const school = profile.school || (ME && ME.school) || 'School not set';
+  const grade = profile.grade || (ME && ME.grade) || null;
+  const stream = profile.stream === 'natural' ? 'Natural Science' : profile.stream === 'social' ? 'Social Science' : 'Stream not set';
+  const gradeNineToEleven = Object.keys(INDEX).filter((id) => INDEX[id].grade < 12);
+  const lowerCount = count(gradeNineToEleven);
+  const subjectCards = keys.map((key, index) => {
+    const subject = SUBJECTS[key], ids = idsOf(key), stats = count(ids), progressPct = pct(stats);
+    const subjectHard = ids.filter((id) => status(id) === 'challenging').length;
+    const nextSubjectId = ids.find((id) => status(id) !== 'done');
+    const backgrounds = ['#E9EFE1','#FFFFFF','#FBE6DE','#E6F1E8'];
+    return `<a href="#/subject/${esc(encodeURIComponent(key))}" class="group flex min-h-[205px] flex-col justify-between rounded-[22px] border border-line p-5 transition hover:-translate-y-1 hover:shadow-lg" style="background:${backgrounds[index%backgrounds.length]}">
+      <div class="flex items-start justify-between gap-3"><span class="grid h-11 w-11 place-items-center rounded-2xl bg-ink font-display font-extrabold text-volt">${esc(subject.name.slice(0,2).toUpperCase())}</span>${subjectHard ? `<span class="m500-chip warn">${subjectHard} challenging</span>` : `<span class="m500-chip">${progressPct===100?'Completed':'In progress'}</span>`}</div>
+      <div><h2 class="mt-4 font-display text-xl font-extrabold tracking-tight">${esc(subject.name)}</h2><p class="mt-1 line-clamp-2 min-h-[34px] text-xs text-muted">${esc(subject.description || 'Continue through your subject roadmap.')}</p>
+      <div class="mt-4 flex items-center justify-between text-xs font-bold text-muted"><span>${stats.done} / ${stats.total} topics</span><span class="text-ink">${progressPct}%</span></div><div class="m500-progress mt-2"><span style="width:${progressPct}%"></span></div></div>
+    </a>`;
   }).join('');
-
-  const revisit = hard.length
-    ? hard.slice(0, 6).map((i) => `<li class="flex items-center justify-between gap-3 py-2.5 text-sm"><button data-goto="${esc(i)}" class="min-w-0 truncate text-left font-semibold hover:underline">${esc(INDEX[i].title)}</button><span class="shrink-0 rounded px-2 py-0.5 text-[10px] font-bold" style="background:${TIERS[INDEX[i].grade].f};color:${TIERS[INDEX[i].grade].k}">${esc(INDEX[i].subject)} · G${INDEX[i].grade}</span></li>`).join('')
-    : '<li class="py-2.5 text-sm text-muted">Nothing marked challenging yet. Flag a topic you find hard and it will show up here.</li>';
-
+  const continueAction = next ? `<button data-reader="${esc(nextId)}" class="m500-btn m500-btn-volt mt-5">Continue ${esc(next.subject)} <span aria-hidden="true">→</span></button>` : `<a href="#/exams" class="m500-btn m500-btn-volt mt-5">Explore practice exams →</a>`;
+  const challengingList = hard.slice(0,4).map(id => `<li class="flex items-center justify-between gap-3 border-b border-line py-3 last:border-0"><button data-reader="${esc(id)}" class="min-w-0 truncate text-left text-sm font-bold hover:underline">${esc(INDEX[id].title)}</button><span class="m500-chip warn shrink-0">G${INDEX[id].grade}</span></li>`).join('') || '<li class="py-3 text-sm text-muted">No challenging topics yet. Mark a difficult topic from the roadmap and it will appear here.</li>';
+  const firstGrade = grade ? `GRADE ${grade}` : 'GRADE 9–12';
   $('view-home').innerHTML = `
-    <div class="grid gap-6 lg:grid-cols-5">
-      <div class="rounded-[28px] bg-ink p-6 text-white lg:col-span-2">
-        <div class="flex items-start justify-between gap-3">
-          <div><p class="text-xs font-bold uppercase tracking-widest text-[#A9C2B8]">My progress</p>
-          <h1 class="font-display text-2xl font-bold tracking-tight">Welcome back${name ? ', ' + esc(name) : ''}</h1></div>
-          <span class="shrink-0 rounded-full bg-coral px-4 py-2 text-sm font-bold text-ink">${hard.length} to revisit</span>
-        </div>
-        <div class="mt-4 flex items-center gap-5 rounded-3xl bg-[#17382F] p-5">
-          <svg width="88" height="88" viewBox="0 0 64 64" aria-hidden="true" class="shrink-0"><circle cx="32" cy="32" r="26" fill="none" stroke="#2B4F44" stroke-width="8"/><circle cx="32" cy="32" r="26" fill="none" stroke="#C8F25A" stroke-width="8" stroke-linecap="round" stroke-dasharray="${dash.toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle" font-size="14" font-weight="700" fill="#fff" font-family="Figtree,sans-serif">${p}%</text></svg>
-          <div class="min-w-0"><p class="text-sm font-semibold text-[#A9C2B8]">Overall</p>
-          <p class="font-display text-xl font-bold leading-tight">${all.done} of ${all.total} topics done</p>
-          <div class="mt-3" role="progressbar" aria-label="Overall progress" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100">${bar(p, '#C8F25A', 'h-2', 'bg-[#2B4F44]')}</div></div>
-        </div>
-        ${target ? `<a href="#/subject/${esc(encodeURIComponent(target))}" class="mt-4 flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-volt px-4 py-3 text-base font-bold text-ink hover:opacity-90">${started ? 'Continue' : 'Start'} ${esc(SUBJECTS[target].name)}</a>` : ''}
-      </div>
-      <div class="space-y-6 lg:col-span-3">
-        <section aria-labelledby="hSubjects"><h2 id="hSubjects" class="font-display text-xl font-extrabold">Your subjects</h2><ul class="mt-3 grid gap-3 sm:grid-cols-2">${subjectRows}</ul></section>
-        <section aria-labelledby="hRevisit" class="rounded-2xl border border-line bg-surface p-5"><h2 id="hRevisit" class="font-display text-xl font-extrabold">To revisit</h2><ul class="mt-2 divide-y divide-line">${revisit}</ul></section>
-      </div>
-    </div>`;
+    <div class="mb-7 flex flex-wrap items-center justify-between gap-3"><div><div class="flex flex-wrap items-center gap-2"><span class="m500-chip">${firstGrade} · ${esc(stream)}</span><span class="text-xs text-muted">${esc(school)}</span></div><h1 class="mt-3 max-w-3xl font-display text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">Selam${firstName() ? ', '+esc(firstName()) : ''}. Ready for today's study block?</h1><p class="mt-2 text-sm text-muted">Your learning hub, progress and next steps in one place.</p></div><a href="#/profile" class="m500-btn m500-btn-outline">View profile <span aria-hidden="true">↗</span></a></div>
+    <div class="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(280px,.8fr)]">
+      <section class="m500-card p-6 sm:p-7"><div class="flex flex-wrap items-start justify-between gap-3"><div><p class="m500-eyebrow">Continue where you left off</p><h2 class="mt-2 font-display text-2xl font-extrabold tracking-tight">${next ? esc(next.subject+' · '+next.title) : 'Your roadmap is complete'}</h2><p class="mt-2 text-sm text-muted">${next ? `Grade ${next.grade} · ${all.done} of ${all.total} roadmap items completed` : `${all.total} roadmap items completed`}</p></div>${next ? '<span class="m500-chip">Next lesson</span>' : '<span class="m500-chip">100% complete</span>'}</div>
+        <div class="mt-5 m500-progress"><span style="width:${readiness}%"></span></div><div class="mt-2 flex items-center justify-between text-xs font-bold text-muted"><span>${all.done} completed</span><span class="tabular-nums">${readiness}% overall</span></div>${continueAction}
+      </section>
+      <section class="rounded-[24px] bg-ink p-6 text-white"><div class="flex items-start justify-between gap-3"><div><p class="text-[11px] font-extrabold uppercase tracking-[.12em] text-volt">MATRIC readiness</p><p class="mt-2 font-display text-4xl font-extrabold tabular-nums">${readiness}%</p></div><span class="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">${all.total} items</span></div>
+        <div class="mt-5 grid grid-cols-2 gap-3 rounded-2xl bg-white/10 p-4"><div><p class="text-xs text-white/70">Grades 9–11</p><strong class="mt-1 block text-xl">${pct(lowerCount)}%</strong></div><div><p class="text-xs text-white/70">Challenging</p><strong class="mt-1 block text-xl text-[#FF9B82]">${hard.length} flagged</strong></div></div>
+        <a href="#/roadmap" class="mt-5 inline-flex min-h-[42px] items-center rounded-full bg-volt px-5 text-sm font-extrabold text-ink">Open roadmap</a>
+      </section>
+    </div>
+    <section class="mt-9"><div class="m500-section-head"><div><h2 class="text-2xl sm:text-3xl">Study roadmap by subject</h2><p>Select a subject to track progress across its grades and units.</p></div><a href="#/roadmap" class="m500-btn m500-btn-outline">All subjects</a></div><div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">${subjectCards}</div></section>
+    <div class="mt-9 grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,.8fr)]">
+      <section class="m500-card p-5 sm:p-6"><div class="flex items-center justify-between gap-3"><div><p class="m500-eyebrow">Review queue</p><h2 class="mt-1 font-display text-xl font-extrabold">Challenging topics</h2></div><span class="m500-chip warn">${hard.length} to revisit</span></div><ul class="mt-3 divide-y divide-line">${challengingList}</ul></section>
+      <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-1"><a href="#/exams" class="m500-card flex items-center justify-between gap-4 p-5 hover:border-ink"><div><p class="m500-eyebrow">Test your progress</p><h2 class="mt-1 font-display text-lg font-extrabold">Practice exams</h2><p class="mt-1 text-xs text-muted">Past papers and timed practice.</p></div><span class="grid h-12 w-12 place-items-center rounded-2xl bg-volt text-xl">↗</span></a><a href="#/ai" class="m500-card flex items-center justify-between gap-4 p-5 hover:border-ink"><div><p class="m500-eyebrow">Study companion</p><h2 class="mt-1 font-display text-lg font-extrabold">AI Study Tutor</h2><p class="mt-1 text-xs text-muted">Ask questions about your lessons.</p></div><span class="grid h-12 w-12 place-items-center rounded-2xl bg-sage text-xl" style="background:#E9EFE1">✳</span></a><a href="/socials" class="m500-card flex items-center justify-between gap-4 p-5 hover:border-ink sm:col-span-2 lg:col-span-1"><div><p class="m500-eyebrow">Learn together</p><h2 class="mt-1 font-display text-lg font-extrabold">Student community</h2><p class="mt-1 text-xs text-muted">Join study groups and school leagues.</p></div><span class="grid h-12 w-12 place-items-center rounded-2xl bg-ink text-xl text-volt">◎</span></a></section>
+    </div>
+    <section class="mt-9 m500-card p-5 sm:p-6"><div class="flex items-center justify-between"><div><p class="m500-eyebrow">Your learning timeline</p><h2 class="mt-1 font-display text-xl font-extrabold">Recent activity</h2></div><a href="#/profile" class="text-xs font-extrabold text-green underline">View profile</a></div><div id="homeRecentActivity" class="mt-4 text-sm text-muted">Loading your recent activity…</div></section>`;
+  fetch('/api/learning/activity?limit=5',{credentials:'same-origin'}).then(r=>r.ok?r.json():Promise.reject()).then(data=>{
+    const target=$('homeRecentActivity'); if(!target)return;
+    const rows=data.activity||[];
+    target.innerHTML=rows.length?`<div class="grid gap-2 sm:grid-cols-2">${rows.map(a=>`<div class="rounded-xl bg-bg p-3"><p class="font-bold text-ink">${esc(({topic_opened:'Opened a lesson',topic_completed:'Completed a topic',topic_challenging:'Flagged a challenging topic',note_saved:'Saved a note',exam_started:'Started an exam',exam_submitted:'Submitted an exam',ai_chat:'Used AI Tutor'})[a.type]||'Learning activity')}</p><p class="mt-1 text-xs text-muted">${new Date(a.createdAt).toLocaleString()}</p></div>`).join('')}</div>`:'No activity recorded yet. Open a lesson to start your learning history.';
+  }).catch(()=>{const target=$('homeRecentActivity');if(target)target.textContent='Your learning activity will appear here.';});
 }
 
 /* ---------- roadmap (subject picker) ---------- */
@@ -225,16 +234,88 @@ function renderSubject() {
     </div>`;
 }
 
-/* ---------- exams (placeholder) ---------- */
-function renderExams() {
-  $('view-exams').innerHTML = `
-    <div class="mx-auto max-w-xl rounded-[28px] border border-line bg-surface p-8 text-center">
-      <span class="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-volt" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0F2A23" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11l2 2 4-4M9 17h6"/></svg></span>
-      <p class="mt-4 inline-block rounded-full bg-coral px-3 py-1 text-xs font-bold uppercase tracking-widest text-ink">Coming soon</p>
-      <h1 class="mt-3 font-display text-3xl font-extrabold tracking-tight">Exams</h1>
-      <p class="mt-2 text-muted">Past papers and practice exams are on the way. For now, keep working through your roadmap and flag the topics you find challenging.</p>
-      <a href="#/roadmap" class="mt-6 inline-flex min-h-[48px] items-center justify-center rounded-full bg-ink px-6 py-3 text-base font-bold text-white hover:bg-cyan">Go to roadmap</a>
-    </div>`;
+/* ---------- exams library ---------- */
+let examFilters = { grade:'', subject:'', year:'' };
+let examRenderSequence = 0;
+async function renderExams() {
+  const sequence = ++examRenderSequence;
+  const subjectOptions = Object.entries(SUBJECTS).map(([key, value]) => `<option value="${esc(key)}" ${examFilters.subject===key?'selected':''}>${esc(value.name)}</option>`).join('');
+  $('view-exams').innerHTML = `<div class="m500-section-head"><div><p class="m500-eyebrow">Practice and assessment</p><h1>Examination hub</h1><p>Choose a published practice set and work through it at your own pace.</p></div><span class="m500-chip">Server-scored attempts</span></div><form id="examFilterForm" class="m500-card mb-5 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4"><label class="text-xs font-bold text-muted">Grade<select id="examGradeFilter" class="m500-field mt-1 w-full"><option value="">All grades</option>${[9,10,11,12].map(g=>`<option value="${g}" ${String(examFilters.grade)===String(g)?'selected':''}>Grade ${g}</option>`).join('')}</select></label><label class="text-xs font-bold text-muted">Subject<select id="examSubjectFilter" class="m500-field mt-1 w-full"><option value="">All subjects</option>${subjectOptions}</select></label><label class="text-xs font-bold text-muted">Examination year<input id="examYearFilter" class="m500-field mt-1 w-full" type="number" min="1990" max="2100" inputmode="numeric" placeholder="Any year" value="${esc(examFilters.year)}"></label><div class="flex items-end gap-2"><button class="m500-btn m500-btn-primary flex-1" type="submit">Apply filters</button><button class="m500-btn m500-btn-outline" id="examFilterReset" type="button">Reset</button></div></form><div id="examLibrary" class="m500-empty">Loading available exams…</div><section class="mt-8 m500-card p-5"><div class="flex flex-wrap items-center justify-between gap-3"><div><p class="m500-eyebrow">Your history</p><h2 class="mt-1 font-display text-xl font-extrabold">Recent attempts</h2></div></div><div id="examHistory" class="mt-4 text-sm text-muted">Loading your attempts…</div></section>`;
+  const library=$('examLibrary'), history=$('examHistory');
+  try{
+    const params = new URLSearchParams();
+    if (examFilters.grade) params.set('grade', examFilters.grade);
+    if (examFilters.subject) params.set('subject', examFilters.subject);
+    if (examFilters.year) params.set('year', examFilters.year);
+    const queryString = params.toString();
+    const [examResponse,historyResponse]=await Promise.all([
+      fetch('/api/exams'+(queryString?'?'+queryString:''),{credentials:'same-origin'}),fetch('/api/exam-attempts',{credentials:'same-origin'})
+    ]);
+    if (sequence !== examRenderSequence) return;
+    if(!examResponse.ok)throw new Error('Could not load exams');
+    const data=await examResponse.json(), exams=data.exams||[];
+    library.className=exams.length?'grid gap-4 sm:grid-cols-2 xl:grid-cols-3':'m500-empty';
+    library.innerHTML=exams.length?exams.map(exam=>`<article class="m500-card flex min-h-[230px] flex-col justify-between p-5"><div><div class="flex flex-wrap items-center gap-2"><span class="m500-chip">${esc(exam.subjectName||'General')}</span>${exam.grade?`<span class="m500-chip">Grade ${exam.grade}</span>`:''}${exam.year?`<span class="text-xs text-muted">${exam.year}</span>`:''}</div><h2 class="mt-4 font-display text-xl font-extrabold">${esc(exam.title)}</h2><p class="mt-2 text-sm text-muted">${esc(exam.description||'Practice questions to help check your understanding.')}</p></div><div class="mt-5 flex items-center justify-between gap-3"><span class="text-xs font-bold text-muted">${exam.questionCount} questions · ${exam.durationMinutes} min</span><button data-start-exam="${esc(exam.id)}" class="m500-btn m500-btn-primary">Start exam →</button></div></article>`).join(''):'<div class="m500-empty sm:col-span-2 xl:col-span-3"><div class="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-volt text-2xl">✓</div><h2 class="mt-4 font-display text-2xl font-extrabold">Your exam library is being prepared</h2><p class="mx-auto mt-2 max-w-lg text-sm text-muted">No exams have been published yet. Once an administrator adds a question set and publishes it, it will appear here.</p><a href="#/roadmap" class="m500-btn m500-btn-primary mt-5">Continue studying</a></div>';
+    if(historyResponse.ok){const h=await historyResponse.json();const attempts=h.attempts||[];history.innerHTML=attempts.length?`<div class="divide-y divide-line">${attempts.map(a=>`<div class="flex flex-wrap items-center justify-between gap-3 py-3"><div><strong>${esc(a.title)}</strong><p class="mt-1 text-xs text-muted">${esc(a.subjectName||'Exam')} · ${a.submittedAt?new Date(a.submittedAt).toLocaleDateString():'In progress'}</p></div><span class="m500-chip ${a.status==='in_progress'?'warn':''}">${a.status==='submitted'?`${Number(a.score||0)}/${Number(a.maxScore||0)} points`:a.status.replace('_',' ')}</span></div>`).join('')}</div>`:'No exam attempts yet.';}
+    else history.textContent='Attempt history is temporarily unavailable.';
+  }catch(err){library.className='m500-empty';library.textContent='Could not load the exam library. Check your connection and try again.';history.textContent='Attempt history is unavailable.';}
+}
+
+let activeExam = null;
+let examTimer = null;
+let examIndex = 0;
+let examFlags = new Set();
+let pendingExamSaves = new Set();
+let examSaveFailures = new Set();
+async function renderExamRunner(examId) {
+  clearInterval(examTimer); $('view-exam').innerHTML='<div class="m500-empty">Preparing your exam…</div>';
+  try{
+    const startResponse=await fetch(`/api/exams/${encodeURIComponent(examId)}/attempts`,{method:'POST',credentials:'same-origin',headers:API_HEADERS,body:'{}'});
+    const startData=await startResponse.json(); if(!startResponse.ok)throw new Error(startData.error||'Unable to start exam');
+    const attemptId=startData.attempt.id;
+    const response=await fetch(`/api/exam-attempts/${encodeURIComponent(attemptId)}`,{credentials:'same-origin'});
+    const data=await response.json(); if(!response.ok)throw new Error(data.error||'Unable to load exam');
+    activeExam={...data.attempt,attemptId}; examIndex=0; examFlags=new Set(); pendingExamSaves=new Set(); examSaveFailures=new Set();
+    if(activeExam.status!=='in_progress')return renderExamResult(activeExam);
+    renderExamQuestion();
+    examTimer=setInterval(()=>{
+      const remaining=Math.max(0,Math.floor((new Date(activeExam.endsAt).getTime()-Date.now())/1000));
+      const clock=$('examTimer');if(clock)clock.textContent=`${String(Math.floor(remaining/60)).padStart(2,'0')}:${String(remaining%60).padStart(2,'0')}`;
+      if(remaining<=0){clearInterval(examTimer);submitActiveExam(true);}
+    },1000);
+  }catch(err){$('view-exam').innerHTML=`<div class="m500-empty"><h1 class="font-display text-2xl font-extrabold">Unable to start exam</h1><p class="mt-2 text-sm text-muted">${esc(err.message)}</p><a href="#/exams" class="m500-btn m500-btn-primary mt-5">Back to exams</a></div>`;}
+}
+function renderExamQuestion(){
+  const a=activeExam;if(!a)return;const q=a.questions[examIndex];if(!q)return renderExamResult(a);
+  const answered=a.questions.filter(x=>x.answer).length, remaining=Math.max(0,Math.floor((new Date(a.endsAt).getTime()-Date.now())/1000));
+  $('view-exam').innerHTML=`<div class="mb-5 flex flex-wrap items-center justify-between gap-3"><div><a href="#/exams" class="text-sm font-bold text-green underline">← Exit exam</a><p class="m500-eyebrow mt-4">Timed assessment</p><h1 class="mt-1 font-display text-2xl font-extrabold">${esc(a.exam.title)}</h1></div><div class="rounded-2xl bg-ink px-5 py-3 text-right text-white"><span class="block text-[10px] font-bold uppercase tracking-widest text-volt">Time remaining</span><strong id="examTimer" class="mt-1 block font-mono text-2xl tabular-nums">${String(Math.floor(remaining/60)).padStart(2,'0')}:${String(remaining%60).padStart(2,'0')}</strong></div></div>
+  <div class="exam-shell"><section class="m500-card p-5 sm:p-7"><div class="flex flex-wrap items-center justify-between gap-2"><span class="m500-eyebrow">Question ${examIndex+1} of ${a.questions.length}</span><span class="m500-chip">${answered} answered</span></div><div class="m500-progress mt-3"><span style="width:${((examIndex+1)/a.questions.length)*100}%"></span></div><h2 class="mt-7 font-display text-xl font-extrabold leading-snug sm:text-2xl">${esc(q.prompt||'Question')}</h2><div class="mt-6 grid gap-3">${(q.options||[]).map((option,i)=>`<button type="button" data-exam-answer="${i}" aria-checked="${q.answer===option?'true':'false'}" role="radio" class="exam-option"><span class="exam-number">${String.fromCharCode(65+i)}</span><span class="text-sm font-semibold leading-relaxed">${esc(option)}</span></button>`).join('')}</div><div class="mt-7 flex flex-wrap items-center justify-between gap-3"><button id="examPrevious" class="m500-btn m500-btn-outline" ${examIndex===0?'disabled':''}>Previous</button><div class="flex gap-2"><button id="examFlag" class="m500-btn m500-btn-outline">${examFlags.has(q.id)?'Unflag':'Flag'} question</button><button id="examNext" class="m500-btn m500-btn-primary">${examIndex===a.questions.length-1?'Review answers':'Next question'}</button></div></div></section>
+  <aside class="m500-card exam-navigator p-5" style="position:sticky;top:90px"><div class="flex items-center justify-between"><h2 class="font-display text-lg font-extrabold">Question navigator</h2><span class="text-xs text-muted">${answered}/${a.questions.length}</span></div><div class="mt-4 grid grid-cols-5 gap-2">${a.questions.map((item,i)=>`<button data-exam-jump="${i}" title="Question ${i+1}${examFlags.has(item.id)?' · flagged for review':''}" class="exam-number ${i===examIndex?'active':''}" style="width:100%;height:40px;background:${examFlags.has(item.id)?'#FFE1D9':(item.answer?'#DDEEDB':(i===examIndex?'#0F2A23':'#EDF1E8'))};color:${i===examIndex?'#C8F25A':'#0F2A23'}">${i+1}${examFlags.has(item.id)?'⚑':''}</button>`).join('')}</div><div class="mt-5 space-y-2 text-xs text-muted"><p>● Answered</p><p>○ Not answered</p><p>⚑ Flagged for review</p></div><button id="examSubmit" class="m500-btn m500-btn-volt mt-6 w-full">Submit exam</button><p class="mt-2 text-[11px] text-muted">Answers are saved to your account as you work.</p></aside></div>`;
+}
+async function saveExamAnswer(question,answer){
+  if(!activeExam||!question)return;question.answer=answer;
+  const pending=(async()=>{
+    const r=await fetch(`/api/exam-attempts/${activeExam.attemptId}/answers`,{method:'PUT',credentials:'same-origin',headers:API_HEADERS,body:JSON.stringify({questionId:question.id,answer})});
+    if(!r.ok)throw new Error('answer_not_saved');
+  })();
+  pendingExamSaves.add(pending);
+  try{await pending;examSaveFailures.delete(question.id);}catch{examSaveFailures.add(question.id);const note=document.querySelector('#view-exam .text-muted');if(note)note.textContent='Connection interrupted. Your latest answer may not have saved yet. Reselect it after reconnecting.';}
+  finally{pendingExamSaves.delete(pending);}
+}
+async function submitActiveExam(auto=false){
+  if(!activeExam)return;
+  if(!auto&&!confirm('Submit this exam? You cannot change answers after submission.'))return;
+  clearInterval(examTimer);
+  try{
+    await Promise.all([...pendingExamSaves]);
+    if(examSaveFailures.size && !auto) throw new Error('answers_not_saved');
+    const r=await fetch(`/api/exam-attempts/${activeExam.attemptId}/submit`,{method:'POST',credentials:'same-origin',headers:API_HEADERS,body:'{}'});
+    const data=await r.json();if(!r.ok)throw new Error(data.error||'Submit failed');activeExam.result=data.result;activeExam.status=data.result.status;activeExam.score=data.result.score;activeExam.maxScore=data.result.maxScore;renderExamResult(activeExam);
+  } catch(error){renderExamQuestion();alert(error.message==='answers_not_saved'?'Some answers have not been saved. Reconnect and reselect those answers before submitting.':'The exam could not be submitted. Check your connection and try again.');}
+}
+function renderExamResult(a){
+  clearInterval(examTimer);const r=a.result||{};const score=Number(a.score??r.score??0),max=Number(a.maxScore??r.maxScore??0),pctScore=max?Math.round(score/max*100):0;
+  $('view-exam').innerHTML=`<div class="mx-auto max-w-2xl m500-card p-7 text-center sm:p-10"><span class="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-volt text-3xl">✓</span><p class="m500-eyebrow mt-5">Assessment completed</p><h1 class="mt-2 font-display text-3xl font-extrabold">${esc(a.exam.title)}</h1><p class="mt-5 font-display text-5xl font-extrabold tabular-nums">${score} <span class="text-2xl text-muted">/ ${max}</span></p><p class="mt-2 text-sm text-muted">${pctScore}% score · ${a.status==='expired'?'Time expired':'Submitted successfully'}</p><div class="m500-progress mt-6"><span style="width:${pctScore}%"></span></div><div class="mt-7 flex flex-wrap justify-center gap-3"><a href="#/exams" class="m500-btn m500-btn-primary">Back to exams</a><a href="#/roadmap" class="m500-btn m500-btn-outline">Continue learning</a></div></div>`;
 }
 
 /* ---------- profile ---------- */
@@ -285,13 +366,81 @@ function renderProfile() {
   $('view-profile').innerHTML = `
     <h1 class="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">Profile</h1>
     <div class="mt-6 grid gap-6 lg:grid-cols-2">
-      <section class="rounded-2xl border border-line bg-surface p-5" aria-labelledby="pInfo"><h2 id="pInfo" class="font-display text-xl font-extrabold">About you</h2>${identity}
+      <section class="m500-card p-5" aria-labelledby="pInfo"><h2 id="pInfo" class="font-display text-xl font-extrabold">About you</h2>${identity}
         <p class="mt-4 text-xs text-muted">${esc((ME && ME.email) || '')}</p></section>
-      <section class="rounded-2xl border border-line bg-surface p-5" aria-labelledby="pProg"><h2 id="pProg" class="font-display text-xl font-extrabold">Progress</h2>
+      <section class="m500-card p-5" aria-labelledby="pProg"><h2 id="pProg" class="font-display text-xl font-extrabold">Academic progress</h2>
         <div class="mt-3 mb-1 flex justify-between text-xs text-muted"><span>${all.done}/${all.total} topics</span><span>${pct(all)}%</span></div>${bar(pct(all), '#1F6B4F', 'h-3')}
         <div class="mt-5 space-y-3">${gradeStats}</div></section>
-      <section class="rounded-2xl border border-line bg-surface p-5 lg:col-span-2" aria-labelledby="pHard"><h2 id="pHard" class="font-display text-xl font-extrabold">Challenging topics</h2><ul class="mt-2 divide-y divide-line">${hardList}</ul></section>
+      <section id="profileActivity" class="m500-card p-5 lg:col-span-2" aria-labelledby="pActivity"><h2 id="pActivity" class="font-display text-xl font-extrabold">Learning activity</h2><p class="mt-2 text-sm text-muted">Loading your recent activity…</p></section>
+      <section id="profileSocialSettings" class="m500-card p-5 lg:col-span-2" aria-labelledby="pSocial"><h2 id="pSocial" class="font-display text-xl font-extrabold">Student profile settings</h2><p class="mt-2 text-sm text-muted">Loading your profile settings…</p></section>
+      <section class="m500-card p-5 lg:col-span-2" aria-labelledby="pHard"><h2 id="pHard" class="font-display text-xl font-extrabold">Challenging topics</h2><ul class="mt-2 divide-y divide-line">${hardList}</ul></section>
     </div>`;
+  loadProfileDetails();
+}
+
+
+async function loadProfileDetails() {
+  const activityTarget = $('profileActivity');
+  const socialTarget = $('profileSocialSettings');
+  try {
+    const [profileResponse, activityResponse] = await Promise.all([
+      fetch('/api/socials/me', { credentials: 'same-origin' }),
+      fetch('/api/learning/overview', { credentials: 'same-origin' })
+    ]);
+    if (socialTarget && profileResponse.ok) {
+      const payload = await profileResponse.json();
+      const p = payload.profile || {};
+      const avatar = typeof p.avatarUrl === 'string' && /^https:\/\//i.test(p.avatarUrl) ? p.avatarUrl : '';
+      const cover = typeof p.coverUrl === 'string' && /^https:\/\//i.test(p.coverUrl) ? p.coverUrl : '';
+      socialTarget.innerHTML = `<div class="mt-4 grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(260px,.8fr)]">
+        <div>${cover ? `<div class="mb-4 h-24 overflow-hidden rounded-xl bg-bg"><img src="${esc(cover)}" alt="Profile cover" class="h-full w-full object-cover"></div>` : ''}
+          <div class="flex flex-wrap items-center gap-4"><div class="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-ink font-display text-2xl font-extrabold text-volt">${avatar ? `<img src="${esc(avatar)}" alt="Profile avatar" class="h-full w-full object-cover">` : esc(String(p.name || 'M').charAt(0).toUpperCase())}</div><div><h3 class="font-display text-lg font-extrabold">${esc(p.name || 'Student')}</h3><p class="text-xs text-muted">@${esc(p.username || '')} · ${esc(p.visibility || 'public')} profile</p></div></div>
+          <div class="mt-5 grid grid-cols-3 gap-2"><div class="rounded-xl bg-bg p-3"><strong class="block font-display text-2xl">${Number(p.followers || 0)}</strong><span class="text-[11px] text-muted">Followers</span></div><div class="rounded-xl bg-bg p-3"><strong class="block font-display text-2xl">${Number(p.following || 0)}</strong><span class="text-[11px] text-muted">Following</span></div><div class="rounded-xl bg-bg p-3"><strong class="block font-display text-2xl">${Number(p.friends || 0)}</strong><span class="text-[11px] text-muted">Friends</span></div></div>
+          <p class="mt-4 text-sm text-muted">${esc(p.bio || 'Add a short bio to introduce yourself to the MATRIC500 community.')}</p></div>
+        <form id="profileSocialForm" class="space-y-3"><label class="block text-xs font-bold">Short bio<textarea id="profileBio" class="m500-field mt-1" rows="3" maxlength="300" placeholder="A short introduction…">${esc(p.bio || '')}</textarea></label>
+          <label class="block text-xs font-bold">Avatar image URL<input id="profileAvatarUrl" class="m500-field mt-1" type="url" maxlength="2048" value="${esc(avatar)}" placeholder="https://…"></label>
+          <label class="block text-xs font-bold">Cover image URL<input id="profileCoverUrl" class="m500-field mt-1" type="url" maxlength="2048" value="${esc(cover)}" placeholder="https://…"></label>
+          <label class="block text-xs font-bold">Profile visibility<select id="profileVisibility" class="m500-field mt-1"><option value="public" ${p.visibility === 'public' ? 'selected' : ''}>Public</option><option value="private" ${p.visibility === 'private' ? 'selected' : ''}>Private</option></select></label>
+          <div class="flex flex-wrap items-center gap-3"><button class="m500-btn m500-btn-primary" type="submit">Save profile settings</button><span id="profileSocialStatus" class="text-xs text-muted" role="status"></span></div><p class="text-[10px] text-muted">Image URLs must use HTTPS. Use an image host you trust.</p></form></div>`;
+    } else if (socialTarget) {
+      socialTarget.innerHTML = '<p class="mt-2 text-sm text-muted">Profile settings are unavailable right now.</p>';
+    }
+    if (activityTarget && activityResponse.ok) {
+      const data = await activityResponse.json();
+      const counts = new Map((data.activity || []).map(item => [item.day, Number(item.events || 0)]));
+      const todayParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Addis_Ababa', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+      const today = Object.fromEntries(todayParts.map(part => [part.type, part.value]));
+      const latest = new Date(`${today.year}-${today.month}-${today.day}T12:00:00Z`);
+      const days = Array.from({ length: 90 }, (_, i) => { const d = new Date(latest); d.setDate(latest.getDate() - (89 - i)); return d.toISOString().slice(0, 10); });
+      const fills = ['#EDF1E8', '#D7E9AC', '#A9D46A', '#5E9E68', '#0F2A23'];
+      const cells = days.map(day => { const n = counts.get(day) || 0; const level = n === 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : n <= 6 ? 3 : 4; return `<span title="${day}: ${n} recorded activities" aria-label="${day}: ${n} activities" class="h-3.5 rounded-[3px]" style="background:${fills[level]}"></span>`; }).join('');
+      const stats = data.stats || {};
+      activityTarget.innerHTML = `<div class="mt-4 grid gap-5 md:grid-cols-[minmax(0,1.5fr)_minmax(210px,.7fr)]"><div><div class="grid grid-cols-[repeat(15,minmax(0,1fr))] gap-1.5">${cells}</div><div class="mt-3 flex items-center justify-between text-[10px] text-muted"><span>Past 90 days</span><span>More activity → darker</span></div></div><div class="grid grid-cols-3 gap-2 md:grid-cols-1"><div class="rounded-xl bg-bg p-3"><strong class="font-display text-2xl">${Number(stats.topics_completed || 0)}</strong><p class="text-[11px] text-muted">Topics completed</p></div><div class="rounded-xl bg-bg p-3"><strong class="font-display text-2xl">${Number(stats.exams_submitted || 0)}</strong><p class="text-[11px] text-muted">Exams submitted</p></div><div class="rounded-xl bg-bg p-3"><strong class="font-display text-2xl">${Number(stats.notes_saved || 0)}</strong><p class="text-[11px] text-muted">Notes saved</p></div></div></div>`;
+    } else if (activityTarget) {
+      activityTarget.innerHTML = '<p class="mt-2 text-sm text-muted">Learning activity is unavailable right now.</p>';
+    }
+  } catch (error) {
+    if (activityTarget) activityTarget.innerHTML = '<p class="mt-2 text-sm text-muted">Learning activity is unavailable right now.</p>';
+    if (socialTarget) socialTarget.innerHTML = '<p class="mt-2 text-sm text-muted">Profile settings are unavailable right now.</p>';
+  }
+}
+
+async function saveSocialProfile(event) {
+  event.preventDefault();
+  const status = $('profileSocialStatus');
+  if (status) status.textContent = 'Saving…';
+  try {
+    const response = await fetch('/api/socials/me', {
+      method: 'PUT', credentials: 'same-origin', headers: API_HEADERS,
+      body: JSON.stringify({ bio: $('profileBio').value.trim(), avatarUrl: $('profileAvatarUrl').value.trim(), coverUrl: $('profileCoverUrl').value.trim(), visibility: $('profileVisibility').value })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || 'save_failed');
+    if (status) status.textContent = 'Profile settings saved.';
+    loadProfileDetails();
+  } catch (error) {
+    if (status) status.textContent = error.message === 'bad_request' ? 'Check the image URLs and bio (HTTPS image URLs only).' : 'Could not save profile settings.';
+  }
 }
 
 async function saveProfile() {
@@ -429,9 +578,39 @@ async function openNode(id) {
   }
 }
 function setStatus(id, value) {
+  const previous = status(id);
   if (value) progress[id] = value; else delete progress[id];
+  if (value && value !== previous && (value === 'done' || value === 'challenging')) {
+    fetch('/api/learning/activity', { method:'POST', credentials:'same-origin', headers:API_HEADERS, body:JSON.stringify({ type:value === 'done' ? 'topic_completed' : 'topic_challenging', contentId:id }) }).catch(() => {});
+  }
   syncProgress();
   if (!$('view-subject').classList.contains('hidden')) renderSubject();
+}
+
+/* ---------- dedicated lesson reader and notes ---------- */
+async function renderReader(id) {
+  lastReaderTopicId = id;
+  const n=INDEX[id]; if(!n){goto('#/roadmap');return;}
+  show('reader','roadmap',n.title); $('view-reader').innerHTML='<div class="m500-empty">Loading lesson…</div>';
+  let content=contentCache.get(id);
+  try{
+    if(!content&&n.hasContent){const r=await fetch(`/api/content/${encodeURIComponent(id)}`,{credentials:'same-origin'});if(r.ok){content=await r.json();contentCache.set(id,content);}}
+    const notesResponse=await fetch(`/api/learning/notes?contentId=${encodeURIComponent(id)}`,{credentials:'same-origin'});
+    const notesData=notesResponse.ok?await notesResponse.json():{notes:[]};
+    const nodes=Object.keys(INDEX).filter(x=>INDEX[x].key===n.key);const at=nodes.indexOf(id),previous=nodes[at-1],next=nodes[at+1];
+    const lesson=renderNodeContent({...n,...content,blocks:content?.content_blocks||[],contentText:content?.content_text||n.contentText||'',learningCompetencies:content?.learning_competencies||[]});
+    $('view-reader').innerHTML=`<div class="mb-5 flex flex-wrap items-center justify-between gap-3"><div><a href="#/subject/${esc(encodeURIComponent(n.key))}" class="text-sm font-bold text-green underline">← ${esc(n.subject)} roadmap</a><p class="m500-eyebrow mt-4">Grade ${n.grade} · ${esc(n.kind)}</p><h1 class="mt-1 font-display text-3xl font-extrabold">${esc(n.title)}</h1></div><div class="flex flex-wrap gap-2"><button data-ask-ai="${esc(id)}" class="m500-btn m500-btn-outline">Ask AI Tutor</button><button data-reader-status="challenging" class="m500-btn m500-btn-outline">⚑ Challenging</button><button data-reader-status="done" class="m500-btn m500-btn-volt">✓ Mark as done</button></div></div>
+      <div class="reader-layout"><aside class="reader-pane reader-toc"><p class="m500-eyebrow">Lesson navigation</p><h2 class="mt-2 font-display text-lg font-extrabold">${esc(n.subject)}</h2><p class="mt-1 text-xs text-muted">Grade ${n.grade}</p><div class="mt-4 space-y-2">${previous?`<button data-reader="${esc(previous)}" class="w-full rounded-xl bg-bg p-3 text-left text-xs font-bold">← ${esc(INDEX[previous].title)}</button>`:''}<div class="rounded-xl border border-green bg-sage p-3 text-xs font-extrabold" style="background:#E9EFE1">${esc(n.title)}</div>${next?`<button data-reader="${esc(next)}" class="w-full rounded-xl bg-bg p-3 text-left text-xs font-bold">${esc(INDEX[next].title)} →</button>`:''}</div><a href="#/roadmap" class="mt-5 inline-block text-xs font-bold text-green underline">All subjects</a></aside>
+      <article class="reader-pane reader-content-pane"><div class="reader-content"><div class="mb-5 flex items-center justify-between"><span class="m500-chip">Learning material</span><span class="text-xs text-muted">MATRIC500</span></div>${lesson}<div class="mt-8 flex justify-between gap-3">${previous?`<button data-reader="${esc(previous)}" class="m500-btn m500-btn-outline">Previous</button>`:'<span></span>'}${next?`<button data-reader="${esc(next)}" class="m500-btn m500-btn-primary">Next topic →</button>`:''}</div></div></article>
+      <aside class="reader-pane reader-notes-pane"><p class="m500-eyebrow">Your notes</p><h2 class="mt-1 font-display text-xl font-extrabold">Capture an idea</h2><form id="readerNoteForm" class="mt-4 space-y-3"><label class="block text-xs font-bold">Note title<input id="readerNoteTitle" class="m500-field mt-1" maxlength="160" placeholder="Key idea"></label><label class="block text-xs font-bold">Note<textarea id="readerNoteBody" class="m500-field mt-1" rows="5" maxlength="5000" placeholder="Write your own summary or question…" required></textarea></label><button class="m500-btn m500-btn-primary w-full" type="submit">Save note</button><p id="readerNoteStatus" class="text-xs text-muted" role="status"></p></form><div class="mt-6"><h3 class="font-display text-base font-extrabold">Saved notes</h3><div class="notes-grid mt-3 space-y-2">${(notesData.notes||[]).map(note=>`<div class="reader-note"><div class="flex items-start justify-between gap-2"><strong class="text-sm">${esc(note.title||'Note')}</strong><button data-delete-note="${note.id}" class="text-xs font-bold text-danger underline">Delete</button></div><p class="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-muted">${esc(note.body)}</p></div>`).join('')||'<p class="text-xs text-muted">Your saved notes will appear here.</p>'}</div></div></aside></div>`;
+    fetch('/api/learning/activity',{method:'POST',credentials:'same-origin',headers:API_HEADERS,body:JSON.stringify({type:'topic_opened',contentId:id})}).catch(()=>{});
+  }catch(err){$('view-reader').innerHTML='<div class="m500-empty">This lesson could not be loaded. Return to the roadmap and try again.</div>';}
+}
+async function saveReaderNote(event){
+  event.preventDefault();const title=$('readerNoteTitle').value.trim(),body=$('readerNoteBody').value.trim(),id=(location.hash.split('/')[2]||'');
+  if(!body)return;const statusEl=$('readerNoteStatus');statusEl.textContent='Saving…';
+  try{const r=await fetch('/api/learning/notes',{method:'POST',credentials:'same-origin',headers:API_HEADERS,body:JSON.stringify({contentId:decodeURIComponent(id),title,body})});const data=await r.json();if(!r.ok)throw new Error(data.error||'save_failed');renderReader(decodeURIComponent(id));}
+  catch{statusEl.textContent='Could not save this note. Try again.';}
 }
 
 /* ---------- onboarding tour ---------- */
@@ -459,6 +638,19 @@ document.addEventListener('click', (e) => {
   const q = (s) => e.target.closest(s);
   if (q('#signoutBtn')) return signOut();
   if (q('#helpBtn')) return startTour();
+  if (q('[data-reader]')) return goto('#/reader/' + encodeURIComponent(q('[data-reader]').dataset.reader));
+  if (q('#nmReadFull')) { const id=activeId; toggleModal('nodeModal',false); return goto('#/reader/' + encodeURIComponent(id)); }
+  if (q('[data-ask-ai]')) { lastReaderTopicId=q('[data-ask-ai]').dataset.askAi; return goto('#/ai'); }
+  if (q('[data-reader-status]')) { const value=q('[data-reader-status]').dataset.readerStatus; const readerId=decodeURIComponent(location.hash.split('/')[2]||''); setStatus(readerId,value); return renderReader(readerId); }
+  if (q('#examFilterReset')) { e.preventDefault(); examFilters = { grade:'', subject:'', year:'' }; return renderExams(); }
+  if (q('[data-start-exam]')) return goto('#/exam/' + encodeURIComponent(q('[data-start-exam]').dataset.startExam));
+  if (q('[data-exam-answer]')) { const question=activeExam&&activeExam.questions[examIndex],option=Number(q('[data-exam-answer]').dataset.examAnswer); if(question&&question.options[option]!=null){saveExamAnswer(question,question.options[option]);renderExamQuestion();} return; }
+  if (q('[data-exam-jump]')) { examIndex=Number(q('[data-exam-jump]').dataset.examJump); return renderExamQuestion(); }
+  if (q('#examPrevious')) { examIndex=Math.max(0,examIndex-1); return renderExamQuestion(); }
+  if (q('#examNext')) { examIndex=Math.min(activeExam.questions.length-1,examIndex+1); return renderExamQuestion(); }
+  if (q('#examFlag')) { const id=activeExam.questions[examIndex].id; examFlags.has(id)?examFlags.delete(id):examFlags.add(id); return renderExamQuestion(); }
+  if (q('#examSubmit')) return submitActiveExam(false);
+  if (q('[data-delete-note]')) { const id=q('[data-delete-note]').dataset.deleteNote; if(confirm('Delete this note?')) fetch('/api/learning/notes/'+id,{method:'DELETE',credentials:'same-origin',headers:API_HEADERS}).then(r=>r.ok?renderReader(decodeURIComponent(location.hash.split('/')[2]||'')):alert('Could not delete note.')); return; }
   if (q('[data-check]')) { const id = q('[data-check]').dataset.check; return setStatus(id, status(id) === 'done' ? '' : 'done'); }
   if (q('[data-open]')) return openNode(q('[data-open]').dataset.open);
   if (q('[data-goto]')) {
@@ -494,6 +686,15 @@ document.addEventListener('change', (e) => {
     if (e.target.value === '__missing__') custom.focus();
   }
 });
+document.addEventListener('submit', (e) => {
+  if (e.target && e.target.id === 'readerNoteForm') saveReaderNote(e);
+  if (e.target && e.target.id === 'profileSocialForm') saveSocialProfile(e);
+  if (e.target && e.target.id === 'examFilterForm') {
+    e.preventDefault();
+    examFilters = { grade:$('examGradeFilter').value, subject:$('examSubjectFilter').value, year:$('examYearFilter').value.trim() };
+    renderExams();
+  }
+});
 document.addEventListener('contextmenu', (e) => {
   const b = e.target.closest('[data-open]'); if (!b) return;
   e.preventDefault(); const id = b.dataset.open; setStatus(id, status(id) === 'done' ? '' : 'done');
@@ -516,7 +717,7 @@ async function signOut() {
 }
 
 /* ---------- init ---------- */
-window.M500 = { context: () => ({ view: (location.hash || '#/home').slice(2), subject: current && SUBJECTS[current] ? SUBJECTS[current].name : null, grade: profile.grade ?? null }) };
+window.M500 = { context: () => { const parts=(location.hash||'').replace(/^#\/?/,'').split('/'); const topicId=parts[0]==='reader'&&parts[1]?decodeURIComponent(parts[1]):lastReaderTopicId; const node=topicId?INDEX[topicId]:null; return { view:parts[0]||'home', subject:node?.subject||(current&&SUBJECTS[current]?SUBJECTS[current].name:null), topic:node?.title||null, topicId, grade:node?.grade??profile.grade??null }; }, openReader: (id) => goto('#/reader/'+encodeURIComponent(id)) };
 if (IS_ADMIN) { $('adminLink').classList.remove('hidden'); $('adminLink').classList.add('inline-flex'); }
 route();
 syncToTop();
@@ -527,4 +728,4 @@ fetch('/api/schools', { credentials: 'same-origin' }).then((response) => {
   schoolOptions = Array.isArray(data.schools) ? data.schools : [];
   if (location.hash === '#/profile') renderProfile();
 }).catch((error) => console.error('[profile] could not load schools:', error.message));
-{ const ai = document.createElement('script'); ai.src = 'assistant.js'; document.body.appendChild(ai); }
+{ const ai = document.createElement('script'); ai.src = 'assistant.js'; document.body.appendChild(ai); const tutor=document.createElement('script'); tutor.src='/ai-tutor.js'; tutor.onload=()=>{if((location.hash||'').startsWith('#/ai')) route();}; document.body.appendChild(tutor); }

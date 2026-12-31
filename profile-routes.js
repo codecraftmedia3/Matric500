@@ -23,7 +23,12 @@ async function friendship(a,b,client=query) {
   return !!rows.length;
 }
 router.get('/me', handle(async (req,res) => {
-  const { rows } = await query(`SELECT user_id AS id,name,username,grade,school,school_id AS "schoolId",bio,avatar_url AS "avatarUrl",cover_url AS "coverUrl",profile_visibility AS visibility,role FROM users WHERE user_id=$1`,[req.user.user_id]);
+  const { rows } = await query(`SELECT u.user_id AS id,u.name,u.username,u.grade,u.school,u.school_id AS "schoolId",u.bio,
+    u.avatar_url AS "avatarUrl",u.cover_url AS "coverUrl",u.profile_visibility AS visibility,u.role,
+    (SELECT count(*)::int FROM social_follows f WHERE f.followed_id=u.user_id AND f.status='accepted') AS followers,
+    (SELECT count(*)::int FROM social_follows f WHERE f.follower_id=u.user_id AND f.status='accepted') AS following,
+    (SELECT count(*)::int FROM social_friend_requests f WHERE f.status='accepted' AND (f.requester_id=u.user_id OR f.recipient_id=u.user_id)) AS friends
+    FROM users u WHERE u.user_id=$1`,[req.user.user_id]);
   res.json({ profile: rows[0] });
 }));
 router.put('/me', handle(async (req,res) => {

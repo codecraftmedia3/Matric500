@@ -22,3 +22,7 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
+      - key: BYOK_ENCRYPTION_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash

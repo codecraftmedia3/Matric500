@@ -31,10 +31,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_idx ON users (lower(email));
 CREATE INDEX IF NOT EXISTS users_status_idx ON users (account_status);
 CREATE INDEX IF NOT EXISTS users_registered_idx ON users (registration_date DESC);
 
--- Remove legacy per-student Gemini API credentials. Matric500 does not collect
--- student API keys or invoke Gemini for this youth-directed education service.
-DROP TABLE IF EXISTS user_ai_settings;
-
 CREATE TABLE IF NOT EXISTS admin_audit (
   id         bigserial PRIMARY KEY,
   admin_id   uuid NOT NULL REFERENCES users(user_id),
@@ -270,4 +266,107 @@ CREATE TABLE IF NOT EXISTS moderation_audit (
   action text NOT NULL,
   detail text,
   created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Learning workspace: persistent notes and account-scoped activity history.
+CREATE TABLE IF NOT EXISTS study_notes (
+  note_id bigserial PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  content_id text NOT NULL,
+  title text NOT NULL DEFAULT '' CHECK (char_length(title) <= 160),
+  body text NOT NULL CHECK (char_length(btrim(body)) BETWEEN 1 AND 5000),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS study_notes_user_content_idx ON study_notes(user_id, content_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS learning_activity (
+  activity_id bigserial PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  activity_type text NOT NULL CHECK (activity_type IN ('topic_opened','topic_completed','topic_challenging','note_saved','exam_started','exam_submitted','ai_chat')),
+  content_id text,
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(metadata) = 'object'),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS learning_activity_user_date_idx ON learning_activity(user_id, created_at DESC);
+
+-- Gemini BYOK credentials are encrypted at rest with AES-256-GCM in the app server.
+CREATE TABLE IF NOT EXISTS ai_provider_keys (
+  user_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  provider text NOT NULL DEFAULT 'gemini' CHECK (provider = 'gemini'),
+  encrypted_key bytea NOT NULL,
+  iv bytea NOT NULL,
+  auth_tag bytea NOT NULL,
+  key_hint text NOT NULL CHECK (char_length(key_hint) <= 8),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(user_id, provider)
+);
+CREATE TABLE IF NOT EXISTS ai_conversations (
+  conversation_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  title text NOT NULL DEFAULT 'New study session' CHECK (char_length(title) BETWEEN 1 AND 120),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ai_conversations_user_updated_idx ON ai_conversations(user_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS ai_messages (
+  message_id bigserial PRIMARY KEY,
+  conversation_id uuid NOT NULL REFERENCES ai_conversations(conversation_id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('user','assistant')),
+  body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 12000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ai_messages_conversation_idx ON ai_messages(conversation_id, message_id ASC);
+
+-- Exam library and server-scored attempts. Correct answers never leave the server.
+CREATE TABLE IF NOT EXISTS exams (
+  exam_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 1 AND 180),
+  description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 1500),
+  subject_key text NOT NULL DEFAULT '',
+  subject_name text NOT NULL DEFAULT '',
+  grade smallint CHECK (grade BETWEEN 9 AND 12),
+  stream text CHECK (stream IN ('natural','social','both')),
+  exam_year smallint CHECK (exam_year BETWEEN 1990 AND 2100),
+  duration_minutes integer NOT NULL DEFAULT 60 CHECK (duration_minutes BETWEEN 1 AND 300),
+  published boolean NOT NULL DEFAULT false,
+  created_by uuid REFERENCES users(user_id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS exams_published_filter_idx ON exams(published, grade, subject_key, exam_year DESC);
+CREATE TABLE IF NOT EXISTS exam_questions (
+  question_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  exam_id uuid NOT NULL REFERENCES exams(exam_id) ON DELETE CASCADE,
+  position integer NOT NULL CHECK (position > 0),
+  question_data jsonb NOT NULL CHECK (jsonb_typeof(question_data) = 'object'),
+  correct_answer text NOT NULL CHECK (char_length(correct_answer) <= 1000),
+  explanation text NOT NULL DEFAULT '' CHECK (char_length(explanation) <= 3000),
+  points numeric(7,2) NOT NULL DEFAULT 1 CHECK (points > 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(exam_id, position)
+);
+CREATE INDEX IF NOT EXISTS exam_questions_order_idx ON exam_questions(exam_id, position);
+CREATE TABLE IF NOT EXISTS exam_attempts (
+  attempt_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  exam_id uuid NOT NULL REFERENCES exams(exam_id) ON DELETE RESTRICT,
+  user_id uuid NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'in_progress' CHECK (status IN ('in_progress','submitted','expired')),
+  started_at timestamptz NOT NULL DEFAULT now(),
+  ends_at timestamptz NOT NULL,
+  submitted_at timestamptz,
+  score numeric(8,2),
+  max_score numeric(8,2),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS exam_attempts_user_history_idx ON exam_attempts(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS exam_attempts_active_idx ON exam_attempts(user_id, exam_id, status);
+CREATE TABLE IF NOT EXISTS exam_answers (
+  attempt_id uuid NOT NULL REFERENCES exam_attempts(attempt_id) ON DELETE CASCADE,
+  question_id uuid NOT NULL REFERENCES exam_questions(question_id) ON DELETE CASCADE,
+  answer text NOT NULL CHECK (char_length(answer) <= 1000),
+  is_correct boolean,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(attempt_id, question_id)
 );

@@ -73,6 +73,15 @@
     ? conversation.peerName || `@${conversation.peerUsername || 'student'}`
     : conversation.name || (conversation.kind === 'league' ? 'My league' : 'Group');
   const viewLabel = (view) => ({ dm: 'Direct message', group: 'Study group', league: 'School league' }[view] || 'Conversation');
+  function updateSocialAside() {
+    const conversations=state.conversations||[];
+    const league=conversations.find(item=>item.kind==='league');
+    const leagueBox=$('quickLeague');
+    if(leagueBox) leagueBox.innerHTML=league?`<strong>${esc(league.name||'My school league')}</strong><p>${esc(league.preview||'Your classmates share this school and grade community.')}</p>`:'<strong>School and grade league</strong><p>Set your school and grade in your profile to join your classmates.</p>';
+    const groups=conversations.filter(item=>item.kind==='group').slice(0,4);
+    const groupBox=$('quickStudyGroups');
+    if(groupBox) groupBox.innerHTML=groups.length?groups.map(item=>`<a class="quick-group" href="#chats" data-open-conversation="${esc(item.convId)}"><span>${esc(item.name||'Study group')}</span><small>${Number(item.unread)||0} unread</small></a>`).join(''):'<p class="muted-copy">You have not joined a study group yet.</p>';
+  }
   const dateText = (date) => {
     const value = new Date(date);
     return Number.isNaN(value.getTime()) ? '' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(value);
@@ -162,6 +171,7 @@
       const visible = state.conversations.filter((item) => `${displayName(item)} ${item.preview || ''}`.toLowerCase().includes(filter));
       $('conversationList').innerHTML = visible.length ? visible.map(conversationMarkup).join('') : '<p class="muted-copy">No conversations yet. Find a classmate or group in Discover.</p>';
       updateUnread();
+      updateSocialAside();
       if (state.active) {
         const refreshed = state.conversations.find((item) => item.convId === state.active.convId);
         if (refreshed) { state.active = refreshed; updateChatHeading(); }

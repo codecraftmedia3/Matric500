@@ -5,18 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Sign in · Matric500</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/design-system.css">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400..700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script>
   tailwind.config = { theme: { extend: {
     colors: { bg:'#F3F4EE', surface:'#FFFFFF', surface2:'#E9EFE1', line:'#DDE2D8', ink:'#0F2A23', muted:'#3F544B', cyan:'#1F6B4F', magenta:'#C23B22', volt:'#C8F25A', coral:'#FF6F4D' },
-    fontFamily: { display:['"Bricolage Grotesque"','Figtree','sans-serif'], sans:['Figtree','system-ui','sans-serif'] }
+    fontFamily: { display:['"Bricolage Grotesque"','Figtree','sans-serif'], sans:['Figtree','system-ui','sans-serif'], mono:['"JetBrains Mono"','ui-monospace','monospace'] }
   } } };
 </script>
 <style>
   :focus-visible { outline: 3px solid #0F2A23; outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { * { scroll-behavior:auto !important; transition:none !important; } }
+
+  body { background:radial-gradient(circle at 10% 0%, rgba(200,242,90,.15), transparent 30%), #F3F4EE; }
+  #stepLabel { font-size:clamp(27px,4vw,34px); }
+  #gsiBtn > div { border-radius:999px !important; }
+  input,select { border-radius:13px; }
+  @media(max-width:639px){ main { padding-top:24px!important; } main > div { padding:22px!important; border-radius:22px!important; } }
 </style>
 </head>
 <body class="min-h-screen bg-bg font-sans text-ink antialiased">
@@ -28,8 +33,16 @@
     <a href="/" class="inline-flex min-h-[40px] items-center rounded-full border-2 border-ink px-4 py-1.5 text-sm font-bold text-ink hover:bg-ink hover:text-white">← Back</a>
   </div>
 </header>
-<main class="mx-auto flex max-w-6xl justify-center px-4 py-12 sm:px-6 sm:py-20">
-  <div class="w-full max-w-md rounded-[28px] border border-line bg-surface p-7 shadow-xl shadow-black/10 sm:p-9">
+<main class="mx-auto grid max-w-7xl items-center gap-6 px-4 py-8 sm:px-6 sm:py-12 lg:grid-cols-2">
+  <section class="hidden min-h-[440px] flex-col justify-between rounded-[28px] bg-ink p-8 text-white lg:flex xl:p-10">
+    <div><a href="/" class="flex items-center gap-3 font-display text-xl font-extrabold text-white"><span class="grid h-10 w-10 place-items-center rounded-xl bg-green-700 text-2xl text-volt">L</span>Matric500</a>
+      <span class="mt-10 inline-flex rounded-full bg-green-700 px-3 py-1 text-xs font-extrabold uppercase tracking-widest text-volt">Ethiopian Grade 9–12 prep</span>
+      <h2 class="mt-5 max-w-xl font-display text-4xl font-extrabold leading-tight tracking-tight xl:text-5xl">Master your national exams, together.</h2>
+      <p class="mt-4 max-w-xl text-base leading-relaxed text-white/75">Track curriculum progress, study with your school community and build confidence one lesson at a time.</p>
+    </div>
+    <ul class="grid gap-3 border-t border-white/15 pt-6 text-sm"><li class="flex items-center gap-3"><span class="text-volt">✓</span> Grade 9–12 natural and social science roadmaps</li><li class="flex items-center gap-3"><span class="text-volt">✓</span> Study circles, school leagues and moderated chats</li><li class="flex items-center gap-3"><span class="text-volt">✓</span> Practice exams and a personal AI study tutor</li></ul>
+  </section>
+  <div class="w-full max-w-xl justify-self-center rounded-[28px] border border-line bg-surface p-7 shadow-xl shadow-black/10 sm:p-9">
     <div class="mb-6 flex items-center justify-between">
       <h1 id="stepLabel" class="font-display text-3xl font-extrabold leading-tight tracking-tight">Step 1 of 2</h1>
       <button id="signOutBtn" type="button" class="hidden text-sm font-bold text-ink underline">Not you? Sign out</button>

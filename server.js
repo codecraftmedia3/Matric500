@@ -17,6 +17,8 @@ const news = require('./news-routes');
 const schools = require('./schools');
 const chat = require('./chat-routes');
 const socialProfiles = require('./profile-routes');
+const learningRoutes = require('./learning-routes');
+const examRoutes = require('./exam-routes');
 const { attachChatSocket } = require('./chat-socket');
 
 /* ---------- fail fast on bad configuration ---------- */
@@ -42,7 +44,7 @@ function createApp() {
     scriptSrc: ["'self'", "'unsafe-inline'", 'https://cdn.tailwindcss.com', 'https://cdnjs.cloudflare.com', 'https://accounts.google.com'],
     styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://accounts.google.com'],
     fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-    imgSrc: ["'self'", 'data:', 'https://*.googleusercontent.com'],
+    imgSrc: ["'self'", 'data:', 'https:'],
     connectSrc: ["'self'", 'https://accounts.google.com'],
     frameSrc: ["'self'", 'https://accounts.google.com'],
   } },
@@ -65,6 +67,9 @@ function createApp() {
   app.use('/api/auth', auth.router);
   app.use('/api', roadmap.router);
   app.use('/api', aiRoutes);
+  app.use('/api', learningRoutes);
+  app.use('/api', examRoutes.user);
+  app.use('/api/admin', examRoutes.admin);
   app.use('/api', schools.public);
   app.use('/api', news.user);
   app.use('/api/socials', chat.user);
@@ -95,8 +100,10 @@ function createApp() {
     '/login.js': 'login.js',
     '/assistant.js': 'assistant.js',
     '/socials.css': 'socials.css',
-    '/design-system.css': 'design-system.css',
     '/socials.js': 'socials.js',
+    '/design-system.css': 'styles/design-system.css',
+    '/ai-tutor.js': 'modules/ai-tutor.js',
+    '/admin-exams.js': 'admin-exams.js',
   };
   app.get(Object.keys(PUBLIC), (req, res) => res.sendFile(path.join(__dirname, PUBLIC[req.path]), { maxAge: '5m' }));
 

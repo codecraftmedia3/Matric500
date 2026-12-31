@@ -1,33 +1,26 @@
-# Matric500 Frontend/Backend Audit Test Report
+# MATRIC500 Repair Test Report
 
-## Checks completed in this workspace
+## Static validation
 
-- `npm run check` — syntax-checks all top-level JavaScript files.
-- `node --test static-checks.test.js ai-routes.test.js` — dependency-free route execution and structural checks for profile routes, login/profile behavior, database failure handling, Socials UI wiring status, AI disablement, and static asset access.
-- ZIP integrity check after packaging.
+The following checks were executed locally after the edits:
+
+- JavaScript syntax checks for `server.js`, `auth.js`, `profile-routes.js`, `ai-routes.js`, `app.js`, `login.js`, `socials.js`, and `roadmap.js`.
+- `node --test static-checks.test.js`.
+
+The static checks cover profile/schema declarations, username generation and uniqueness policy, Socials relationship API routes, the Socials account-settings link to the main profile editor, server route mounting, Google display-name preservation, null-safe AI message validation, and database error handling.
 
 ## Results
 
-- Top-level JavaScript syntax: passed.
-- Dependency-free route and structural tests: 12 passed, 0 failed.
-- AI safety boundary: passed; the UI no longer collects personal API keys, the AI router exports Express middleware correctly and its authenticated chat handler returns HTTP 503 without contacting an external model, deployment examples contain no per-user AI-key secret, and startup schema removes the obsolete student-key table.
-- Socials schema and route structure checks: passed.
+- JavaScript syntax checks: passed.
+- Static test file: 8 tests passed.
+- Full `npm test`: not completed successfully because dependencies were not installed in the environment. The initial run reported missing `pg` and `express` modules. An `npm ci --ignore-scripts --no-audit --no-fund` attempt timed out.
 
-## Full-suite blocker
+## Not run
 
-`node --test` ran 14 test files/cases: 12 passed and 2 could not load because runtime dependencies are not installed:
+- PostgreSQL schema execution.
+- Database integration tests.
+- Google OAuth end-to-end tests.
+- Browser-based profile save tests.
+- Render deployment/readiness tests.
 
-- `auth.test.js` cannot load `pg`.
-- `socials.test.js` cannot load `express`.
-
-An `npm ci` attempt did not finish in this environment. This is an environment/dependency blocker; it is not counted as a passing full test suite. Install dependencies with `npm ci` and rerun `npm test` in a connected environment.
-
-## Not verified here
-
-- PostgreSQL schema execution or data migration against a real database.
-- Live Google OAuth sign-in.
-- Browser interaction tests across desktop and mobile.
-- Render deployment and `/health/ready` against the production database.
-- End-to-end Socials messaging, group creation/join, moderation, Socket.IO behavior, and role restrictions with separate authenticated accounts.
-
-The local checks do not prove production readiness. Run the staging checklist in `docs/frontend-backend-audit.md` before deploying.
+Do not interpret the static test pass as proof that the live database or production deployment is working. Apply the schema in staging and test the complete login/profile-save flow before production rollout.

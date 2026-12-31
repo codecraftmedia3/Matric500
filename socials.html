@@ -6,14 +6,15 @@
   <meta name="theme-color" content="#F3F4EE">
   <title>Socials · Matric500</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500..800&family=Figtree:wght@400..700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500..800&family=Figtree:wght@400..700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/socials.css">
   <script src="/socket.io/socket.io.js" defer></script>
   <script src="/socials.js" defer></script>
 </head>
 <body>
   <header class="site-header">
-    <a class="brand" href="/" aria-label="Matric500 home"><span class="brand-mark" aria-hidden="true">M</span><span>Matric500 <small>Socials</small></span></a>
+    <a class="brand" href="/" aria-label="Matric500 home"><span class="brand-mark" aria-hidden="true">L</span><span>Matric500 <small>Student community</small></span></a>
+    <nav class="global-links" aria-label="Main navigation"><a href="/">Home</a><a href="/#/roadmap">Roadmap</a><a href="/#/exams">Exams</a><a href="/#/ai">AI Tutor</a><a class="active" href="/socials">Socials</a></nav>
     <div class="header-actions">
       <div class="profile-menu">
         <button id="profileMenuButton" class="profile-menu-trigger" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="profileDropdown">
@@ -131,7 +132,9 @@
     </main>
 
     <aside id="socialAside" class="right-panel" aria-label="Socials details">
-      <div class="card aside-card"><p class="eyebrow">QUICK LINKS</p><a href="#discover" data-goto-section="discover">Find a study group</a><a href="#leagues" data-goto-section="leagues">View league standings</a></div>
+      <div class="card aside-card dark-aside"><p class="eyebrow">YOUR SCHOOL LEAGUE</p><div id="quickLeague"><strong>School and grade league</strong><p>Set your school and grade to connect with classmates.</p></div><a href="#leagues" data-goto-section="leagues">View league standings →</a></div>
+      <div class="card aside-card"><p class="eyebrow">ACTIVE STUDY CIRCLES</p><div id="quickStudyGroups"><p class="muted-copy">Your groups will appear here.</p></div><a href="#discover" data-goto-section="discover">Discover groups →</a></div>
+      <div class="card aside-card"><p class="eyebrow">KEEP LEARNING</p><h2>Back to your roadmap</h2><p>Use your learning plan to decide what to study next.</p><a href="/#/roadmap">Open roadmap →</a><a href="/#/ai">Ask the AI tutor →</a></div>
     </aside>
   </div>
 
